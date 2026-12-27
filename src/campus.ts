@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { root, type Opening } from './opening'
 import { lighting } from './light'
+import { retryRead } from './retry'
 import { readGrid } from './stage.ts'
 
 type Season = 'green' | 'winter'
@@ -23,9 +24,11 @@ const textureLoader = new T.TextureLoader()
 async function json<T>(file: string, assets?: Opening): Promise<T> {
   const buffer = assets?.get(file + '.json')
   if (buffer) return JSON.parse(new TextDecoder().decode(buffer))
-  const response = await fetch(root + file + '.json')
-  if (!response.ok) throw new Error('无法加载校园场景数据，请稍后重试。')
-  return response.json()
+  return retryRead(async () => {
+    const response = await fetch(root + file + '.json')
+    if (!response.ok) throw new Error('无法加载校园场景数据，请稍后重试。')
+    return response.json()
+  })
 }
 async function imageResource<T>(
   file: string,
@@ -33,7 +36,7 @@ async function imageResource<T>(
   load: (url: string) => Promise<T>,
 ) {
   const buffer = assets?.get(file)
-  if (!buffer) return load(root + file)
+  if (!buffer) return retryRead(() => load(root + file))
   const url = URL.createObjectURL(
     new Blob([buffer], { type: file.endsWith('.png') ? 'image/png' : 'image/webp' }),
   )
@@ -56,7 +59,7 @@ async function load(name: string, assets?: Opening) {
   const packet = assets?.get(name + '.glb')
   const model = packet
     ? await loader.parseAsync(packet, root)
-    : await loader.loadAsync(root + name + '.glb')
+    : await retryRead(() => loader.loadAsync(root + name + '.glb'))
   const objects: T.Mesh[] = []
   model.scene.traverse((node) => {
     if (node instanceof T.Mesh) {
@@ -434,15 +437,24 @@ export async function createCampus(
   ceremony.visible = false
   scene.add(ceremony)
   let preparation: Promise<void> | undefined
+  let loadingShadow = false
   function prepareMeet() {
-    preparation ??= Promise.all([
-      json<Stock[]>('crowd'),
-      load('crowd-far'),
-      load('ceremony'),
-      texture('meet-sun.webp', true, true),
-    ])
-      .then(([stock, crowd, flags, sun]) => {
-        uniforms.meetShadow.value = sun
+    // Morning shadows can be large on slow connections. The formation is
+    // interactive with the normal seasonal light while this map streams.
+    if (!loadingShadow && !uniforms.meetShadow.value) {
+      loadingShadow = true
+      texture('meet-sun.webp', true, true)
+        .then((map) => {
+          uniforms.meetShadow.value = map
+          if (ceremony.visible) display(true)
+        })
+        .catch(() => console.warn('开幕式暂用有叶季光照'))
+        .finally(() => {
+          loadingShadow = false
+        })
+    }
+    preparation ??= Promise.all([json<Stock[]>('crowd'), load('crowd-far'), load('ceremony')])
+      .then(([stock, crowd, flags]) => {
         farCrowd.add(crowd, new Map(stock.map((row) => [row.id, row.at.length])))
         for (const mesh of flags) {
           mesh.material = buildings
@@ -487,9 +499,11 @@ export async function createCampus(
     farCrowd.use(far)
     closeCrowd.use(near)
   }
+  const highRes = new WeakSet<SeasonData>()
   function display(meet: boolean) {
     ceremony.visible = meet
-    uniforms.meeting.value = Number(meet)
+    const morning = meet && uniforms.meetShadow.value !== null
+    uniforms.meeting.value = Number(morning)
     const key = meet ? 'green' : season
     if (current) scene.remove(current.cards)
     const data = seasons[key]!
@@ -499,29 +513,31 @@ export async function createCampus(
     uniforms.reflectMap.value = data.reflection
     uniforms.occlusion.value = data.ao
     uniforms.winter.value = key === 'winter' ? 1 : 0
-    if (meet) uniforms.sunDir.value.set(1.14 / 0.474, 1, 0.356 / 0.474)
+    if (morning) uniforms.sunDir.value.set(1.14 / 0.474, 1, 0.356 / 0.474)
     else if (key === 'winter') uniforms.sunDir.value.set(0.91 / 0.9, 1, 1.42 / 0.9)
     else uniforms.sunDir.value.set(1.12 / 1.197, 1, 0.882 / 1.197)
     uniforms.sunMap.value = current.sun
-    refresh()
-  }
-  async function change(key: Season) {
-    const fresh = !seasons[key]
-    const source = seasons[key] ?? (await landscape(key))
-    seasons[key] = source
-    season = key
-    display(ceremony.visible)
-    if (fresh) {
+    if (active && !meet && !highRes.has(data)) {
+      highRes.add(data)
       texture(key + '-sun.webp', true, true)
         .then((map) => {
-          source.sun.dispose()
-          source.sun = map
-          if (source !== current) return
+          data.sun.dispose()
+          data.sun = map
+          if (data !== current) return
           uniforms.sunMap.value = map
           redraw()
         })
-        .catch(failed)
+        .catch(() => {
+          highRes.delete(data)
+          console.warn('暂用低分辨率日照图')
+        })
     }
+    refresh()
+  }
+  async function change(key: Season) {
+    seasons[key] ??= await landscape(key)
+    season = key
+    display(ceremony.visible)
   }
   function update(camera: T.PerspectiveCamera) {
     const cam = camera.position
