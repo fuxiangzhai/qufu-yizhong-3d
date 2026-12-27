@@ -219,7 +219,14 @@
       <p></p>
       <button class="main-action dismiss">返回首页</button>
     </dialog>
-    <div id="loading" role="status" hidden><div>正在准备漫游场景…</div></div>
+    <section id="loading" aria-labelledby="load-label" hidden>
+      <div>
+        <p id="load-label" role="status">正在载入校园…</p>
+        <progress id="load-progress" aria-label="首批资源加载进度" max="12" value="0"></progress>
+        <p id="load-size"></p>
+        <button id="cancel-load">取消并返回首页</button>
+      </div>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

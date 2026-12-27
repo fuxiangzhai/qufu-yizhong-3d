@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
+import { firstView } from '../src/assets.ts'
 import { PNG } from 'pngjs'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { cell, floorAt, advance, places, width, height } from '../src/stage.ts'
@@ -20,6 +21,14 @@ test('the gallery and seasonal lighting resources ship with the site', () => {
   }
   for (const season of ['green', 'winter']) {
     for (const map of ['ao', 'low', 'sun', 'reflect', 'trees']) exists(season + '-' + map + '.webp')
+  }
+  assert.deepEqual(manifest.winterGrass, [81, 64, 55])
+  assert.deepEqual(manifest.winterHolly, [41, 64, 41])
+  for (const walk of [false, true]) {
+    const names = firstView(walk)
+    names.forEach(exists)
+    assert.equal(names.includes('b1_0_0.glb'), walk)
+    assert.equal(names.length, new Set(names).size)
   }
   assert.equal(manifest.brick.length, 22)
   assert.ok(manifest.tiles.some((t) => t[0] === 'b1_0_0'))

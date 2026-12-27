@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { Opening } from './opening'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createCampus } from './campus'
 import { advance, eye, floorAt, places } from './stage.ts'
@@ -6,7 +7,11 @@ import { advance, eye, floorAt, places } from './stage.ts'
 export type Mode = 'walk' | 'orbit'
 export type Explorer = Awaited<ReturnType<typeof createExplorer>>
 
-export async function createExplorer(onError: (message: string) => void, initial: Mode) {
+export async function createExplorer(
+  onError: (message: string) => void,
+  assets: Opening,
+  signal: AbortSignal,
+) {
   const viewport = document.querySelector<HTMLElement>('#explore')!
   const host = document.querySelector<HTMLElement>('#world')!
   const tip = document.querySelector<HTMLElement>('#tip')!
@@ -36,10 +41,11 @@ export async function createExplorer(onError: (message: string) => void, initial
     touch,
     redraw,
     (message) => {
-      if (!ready) document.querySelector('#loading div')!.textContent = message
+      if (!ready) document.querySelector('#load-label')!.textContent = message
       else if (available()) hint(message)
     },
-    initial === 'walk',
+    assets,
+    signal,
   ).catch((error) => {
     renderer.dispose()
     throw error

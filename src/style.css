@@ -1042,3 +1042,47 @@ kbd {
     animation: none;
   }
 }
+
+#loading {
+  z-index: 5;
+  text-align: center;
+}
+#load-progress {
+  display: block;
+  height: 5px;
+  border: none;
+  width: min(268px, 72vw);
+  margin: 22px auto 12px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #ffffff30;
+  accent-color: var(--gold);
+  appearance: none;
+}
+#load-progress::-webkit-progress-bar {
+  background: transparent;
+}
+#load-progress::-webkit-progress-value {
+  background: var(--gold);
+  transition: width 0.22s;
+}
+#load-progress::-moz-progress-bar {
+  background: var(--gold);
+}
+#load-size {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: #e3e7ed;
+  font-variant-numeric: tabular-nums;
+}
+#cancel-load {
+  margin: 28px auto 0;
+  padding: 9px 19px;
+  border-radius: 24px;
+  font-size: 13px;
+  border: 1px solid #ffffff65;
+  background: #10202f70;
+}
+#cancel-load:hover {
+  background: #10202fbc;
+}

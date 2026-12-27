@@ -1,3 +1,4 @@
+import { downloadOpening } from './opening'
 import type { Explorer, Mode } from './explorer'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
@@ -106,7 +107,7 @@ document.querySelectorAll('dialog').forEach((dialog) =>
 )
 
 window.addEventListener('keydown', (e) => {
-  if (home.hidden || (document.querySelector('dialog[open]') && !gallery.open)) return
+  if (home.hidden || home.inert || (document.querySelector('dialog[open]') && !gallery.open)) return
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     e.preventDefault()
     selectView(current + (e.key === 'ArrowRight' ? 1 : -1))
@@ -149,23 +150,58 @@ function showError(text: string) {
   $<HTMLDialogElement>('#issue').showModal()
 }
 
+const loading = $('#loading')
+const cancel = $<HTMLButtonElement>('#cancel-load')
+let pending: AbortController | undefined
+function closeLoading() {
+  home.inert = false
+  loading.hidden = true
+  pending = undefined
+}
+cancel.onclick = () => {
+  pending?.abort()
+  closeLoading()
+  lastEntry?.focus()
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && pending) cancel.click()
+})
 all('[data-start]').forEach((button) =>
   button.addEventListener('click', async () => {
     lastEntry = button
-    const loading = $('#loading')
-    if (!loading.hidden) return
-    loading.hidden = false
+    if (pending) return
+    const request = new AbortController()
+    pending = request
+    const signal = request.signal
     try {
       if (!explorer) {
-        $('#loading div').textContent = '正在启动三维漫游…'
-        const engine = await import('./explorer')
-        explorer = await engine.createExplorer(showError, button.dataset.start as Mode)
+        loading.hidden = false
+        home.inert = true
+        cancel.focus({ preventScroll: true })
+        const bar = $<HTMLProgressElement>('#load-progress')
+        const info = $('#load-size')
+        $('#load-label').textContent = '正在载入校园…'
+        const [engine, assets] = await Promise.all([
+          import('./explorer'),
+          downloadOpening(button.dataset.start === 'walk', signal, (bytes, total, done) => {
+            if (signal.aborted) return
+            bar.max = total
+            bar.value = Math.min(bytes, total)
+            info.textContent =
+              (bytes / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MiB'
+            if (done) $('#load-label').textContent = '正在启动三维漫游…'
+          }),
+        ])
+        signal.throwIfAborted()
+        explorer = await engine.createExplorer(showError, assets, signal)
       }
       home.hidden = true
       explore.hidden = false
       explorer.show(button.dataset.start as Mode)
       $('#return').focus({ preventScroll: true })
     } catch (err) {
+      if (signal.aborted) return
+      request.abort()
       console.error(err)
       showError(
         err instanceof Error && /[\u4e00-\u9fa5]/.test(err.message)
@@ -173,7 +209,7 @@ all('[data-start]').forEach((button) =>
           : '请检查网络和浏览器的 WebGL 2 支持。你仍可以在首页浏览六幅校园渲染图。',
       )
     } finally {
-      loading.hidden = true
+      if (pending === request) closeLoading()
     }
   }),
 )

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
+import { root, type Opening } from './opening'
 import { lighting } from './light'
 import { readGrid } from './stage.ts'
 
@@ -16,16 +17,34 @@ type Manifest = {
   brick: number[][]
   cars: Stock[]
 }
-const root = import.meta.env.BASE_URL + 'models/'
+
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 const textureLoader = new T.TextureLoader()
-async function json<T>(file: string): Promise<T> {
+async function json<T>(file: string, assets?: Opening): Promise<T> {
+  const buffer = assets?.get(file + '.json')
+  if (buffer) return JSON.parse(new TextDecoder().decode(buffer))
   const response = await fetch(root + file + '.json')
   if (!response.ok) throw new Error('无法加载校园场景数据，请稍后重试。')
   return response.json()
 }
-async function texture(file: string, mono = false, depth = false) {
-  const tex = await textureLoader.loadAsync(root + file)
+async function imageResource<T>(
+  file: string,
+  assets: Opening | undefined,
+  load: (url: string) => Promise<T>,
+) {
+  const buffer = assets?.get(file)
+  if (!buffer) return load(root + file)
+  const url = URL.createObjectURL(
+    new Blob([buffer], { type: file.endsWith('.png') ? 'image/png' : 'image/webp' }),
+  )
+  try {
+    return await load(url)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+async function texture(file: string, mono = false, depth = false, assets?: Opening) {
+  const tex = await imageResource(file, assets, (url) => textureLoader.loadAsync(url))
   tex.flipY = false
   tex.generateMipmaps = !depth
   if (mono) tex.format = T.RedFormat
@@ -33,8 +52,11 @@ async function texture(file: string, mono = false, depth = false) {
   tex.needsUpdate = true
   return tex
 }
-async function load(name: string) {
-  const model = await loader.loadAsync(root + name + '.glb')
+async function load(name: string, assets?: Opening) {
+  const packet = assets?.get(name + '.glb')
+  const model = packet
+    ? await loader.parseAsync(packet, root)
+    : await loader.loadAsync(root + name + '.glb')
   const objects: T.Mesh[] = []
   model.scene.traverse((node) => {
     if (node instanceof T.Mesh) {
@@ -174,7 +196,8 @@ export async function createCampus(
   touch: boolean,
   redraw: () => void,
   progress: (text: string) => void,
-  walk: boolean,
+  assets: Opening,
+  signal: AbortSignal,
 ) {
   if (typeof Worker !== 'undefined') {
     try {
@@ -183,25 +206,27 @@ export async function createCampus(
       MeshoptDecoder.useWorkers(0)
     }
   }
-  progress('正在载入校园建筑与步行地图…')
-  const landscapeFiles = (key: Season) =>
+  progress('正在解码校园建筑与步行地图…')
+  const landscapeFiles = (key: Season, first?: Opening) =>
     Promise.all([
-      json<Forest>(key),
-      texture(key + '-trees.webp'),
-      texture(key + '-ao.webp', true),
-      texture(key + '-reflect.webp'),
-      texture(key + '-low.webp', true, true),
+      json<Forest>(key, first),
+      texture(key + '-trees.webp', false, false, first),
+      texture(key + '-ao.webp', true, false, first),
+      texture(key + '-reflect.webp', false, false, first),
+      texture(key + '-low.webp', true, true, first),
     ])
   const [manifest, grid, base, initial, [farStone], farCars, [roof], entrance] = await Promise.all([
-    json<Manifest>('campus'),
-    readGrid(root + 'walk.png'),
-    load('campus'),
-    landscapeFiles('green'),
-    load('stone-far'),
-    load('cars-far'),
-    load('canopies'),
-    walk ? load('b1_0_0') : null,
+    json<Manifest>('campus', assets),
+    imageResource('walk.png', assets, readGrid),
+    load('campus', assets),
+    landscapeFiles('green', assets),
+    load('stone-far', assets),
+    load('cars-far', assets),
+    load('canopies', assets),
+    assets.has('b1_0_0.glb') ? load('b1_0_0', assets) : null,
   ])
+  assets.clear()
+  signal.throwIfAborted()
   const { uniforms, sky, buildings, stone, leaves } = lighting(
     manifest.brick,
     manifest.winterGrass,
