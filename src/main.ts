@@ -1,5 +1,4 @@
 import type { Explorer, Mode } from './explorer'
-import { readStage } from './stage.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const all = (s: string) => document.querySelectorAll<HTMLButtonElement>(s)
@@ -137,22 +136,6 @@ for (const el of [home, gallery]) {
 
 let explorer: Explorer | undefined
 let lastEntry: HTMLButtonElement
-const config = fetch(import.meta.env.BASE_URL + 'campus.json')
-  .then((res) => {
-    if (!res.ok) throw new Error('无法读取场景配置')
-    return res.json()
-  })
-  .then(readStage)
-  .then((stage) => {
-    if (stage.model) {
-      $('#edition').textContent = '3D 校园漫游 · 点击进入体验'
-      $('#about-stage').textContent = '切换步行与俯瞰视角，探索校园的三维重建。'
-      $('#watermark').textContent = '曲阜一中 · 校园漫游'
-    }
-    return stage
-  })
-  .catch(() => null)
-
 function leave() {
   explorer?.hide()
   explore.hidden = true
@@ -174,9 +157,9 @@ all('[data-start]').forEach((button) =>
     loading.hidden = false
     try {
       if (!explorer) {
-        const [engine, stage] = await Promise.all([import('./explorer'), config])
-        if (!stage) throw new Error('场景配置暂时不可用，请刷新后重试。')
-        explorer = await engine.createExplorer(stage, showError)
+        $('#loading div').textContent = '正在启动三维漫游…'
+        const engine = await import('./explorer')
+        explorer = await engine.createExplorer(showError, button.dataset.start as Mode)
       }
       home.hidden = true
       explore.hidden = false

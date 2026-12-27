@@ -99,7 +99,7 @@
             <svg><use href="#sky" /></svg>空中俯瞰
           </button>
         </div>
-        <div id="edition">漫游体验版 · 完整校园模型正在精修</div>
+        <div id="edition">两季校园 · 11 处漫游起点</div>
       </section>
 
       <footer>
@@ -141,7 +141,7 @@
     <section id="explore" aria-label="3D 漫游" hidden>
       <div id="world"></div>
       <div id="hud">
-        <button id="return">
+        <button id="return" aria-label="返回首页">
           <svg><use href="#exit" /></svg>首页
         </button>
         <div class="mode">
@@ -163,7 +163,23 @@
       <div id="reticle"></div>
       <div class="tip" id="tip" role="status"></div>
       <div id="joystick" aria-label="移动摇杆"><div></div></div>
-      <div id="watermark">曲阜一中 · 示意场景</div>
+      <div id="route">
+        <label>
+          <svg viewBox="0 0 24 24">
+            <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
+            <circle cx="12" cy="10" r="2.8" />
+          </svg>
+          <select id="places" aria-label="前往校园地点">
+            <option value="" disabled selected>前往地点</option>
+          </select>
+          <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+        </label>
+        <button id="season" aria-label="切换落叶季" aria-pressed="false" title="切换季节">
+          <svg viewBox="0 0 24 24">
+            <path d="M20 3C18 5 4 3 4 14a6 6 0 0 0 6 6C21 20 20 6 20 3Z M3 21l11-11" /></svg
+          ><span>有叶季</span>
+        </button>
+      </div>
     </section>
 
     <dialog class="panel" id="info" aria-labelledby="info-title">
@@ -175,7 +191,7 @@
       <p>「重返曲阜一中」是一项个人创作，想把记忆中的春秋西路校区留在浏览器里。项目与校方无隶属关系。</p>
       <p>首页的六张图来自用代码搭建的 Blender 场景，建筑细节与尺度有推测成分。</p>
       <p id="about-stage">
-        目前可以在简化的广场体验步行与俯瞰。完整校园模型仍在精修，场景仅供体验操作。
+        你可以在这座校园里步行、俯瞰，切换有叶季和落叶季。网页按距离加载细节，光影与离线渲染略有差异。
       </p>
       <a href="https://github.com/fuxiangzhai/qufu-yizhong-3d" target="_blank" rel="noopener"
         ><svg><use href="#github" /></svg> 在 GitHub 查看项目 <svg><use href="#arrow" /></svg
@@ -193,7 +209,9 @@
       <h3>手机步行</h3>
       <p>用左下角摇杆移动，滑动画面调整视角。</p>
       <h3>空中俯瞰</h3>
-      <p>拖动旋转，滚轮或双指缩放。点击复位按钮可以随时回到初始视角。</p>
+      <p>
+        拖动旋转，滚轮或双指缩放，右键拖动或双指拖动可平移。用「前往地点」跳转到新的步行起点，点击季节按钮切换树木与光照。
+      </p>
       <button class="main-action dismiss">知道了</button>
     </dialog>
     <dialog class="panel" id="issue" aria-labelledby="issue-title">

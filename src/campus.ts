@@ -1,0 +1,441 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'meshoptimizer/decoder'
+import { lighting } from './light'
+import { readGrid } from './stage.ts'
+
+type Season = 'green' | 'winter'
+type Stock = { id: number; at: number[][] }
+type Tree = Stock & { stock: number; file: string; low: number[]; high: number[] }
+type Forest = { cols: number; rows: number; stock: Tree[] }
+type Tile = [string, number, Season | 'both', number, number, number, number, number, number]
+type Manifest = {
+  winterGrass: number[]
+  winterHolly: number[]
+  tiles: Tile[]
+  brick: number[][]
+  cars: Stock[]
+}
+const root = import.meta.env.BASE_URL + 'models/'
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+const textureLoader = new T.TextureLoader()
+async function json<T>(file: string): Promise<T> {
+  const response = await fetch(root + file + '.json')
+  if (!response.ok) throw new Error('无法加载校园场景数据，请稍后重试。')
+  return response.json()
+}
+async function texture(file: string, mono = false, depth = false) {
+  const tex = await textureLoader.loadAsync(root + file)
+  tex.flipY = false
+  tex.generateMipmaps = !depth
+  if (mono) tex.format = T.RedFormat
+  if (depth) tex.magFilter = tex.minFilter = T.NearestFilter
+  tex.needsUpdate = true
+  return tex
+}
+async function load(name: string) {
+  const model = await loader.loadAsync(root + name + '.glb')
+  const objects: T.Mesh[] = []
+  model.scene.traverse((node) => {
+    if (node instanceof T.Mesh) {
+      objects.push(node)
+      node.material.dispose()
+    }
+  })
+  return objects
+}
+function matrix(v: number[]) {
+  // Apply the Blender -> Y-up rotation on both sides of every instance transform.
+  return new T.Matrix4().set(
+    v[0],
+    v[2],
+    -v[1],
+    v[3],
+    v[8],
+    v[10],
+    -v[9],
+    v[11],
+    -v[4],
+    -v[6],
+    v[5],
+    -v[7],
+    0,
+    0,
+    0,
+    1,
+  )
+}
+
+type Item = {
+  id: number
+  file: string
+  at: T.Matrix4
+  offset: number
+  center: T.Vector3
+  range: number
+  d: number
+}
+function plant(data: Forest, material: T.Material) {
+  const planes: number[] = [],
+    points: number[] = [],
+    uv: number[] = [],
+    indices: number[] = [],
+    items: Item[] = []
+  const local = new T.Vector3()
+  for (const [i, stock] of data.stock.entries()) {
+    const { low, high } = stock
+    const w = high.map((v, j) => v - low[j])
+    for (const at of stock.at) {
+      const m = matrix(at)
+      const center = new T.Vector3(0, 0, 0).applyMatrix4(m)
+      const size = w[2] * at[10]
+      const item = {
+        id: stock.stock,
+        file: stock.file,
+        at: m,
+        offset: indices.length,
+        center,
+        range: Math.min(35, Math.max(14, 3.1 * size)),
+        d: Infinity,
+      }
+      items.push(item)
+      for (let k = 0; k < 3; k++) {
+        const j = i * 3 + k
+        const start = points.length / 3
+        for (const [u, v] of [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ]) {
+          const x = k === 1 ? 0.5 : u,
+            y = k === 0 ? 0.5 : k === 1 ? u : v,
+            z = k === 2 ? 0.655 : v
+          local.set(low[0] + w[0] * x, low[2] + w[2] * z, -low[1] - w[1] * y).applyMatrix4(m)
+          planes.push(k)
+          points.push(local.x, local.y, local.z)
+          uv.push(((j % data.cols) + u) / data.cols, (Math.floor(j / data.cols) + 1 - v) / data.rows)
+        }
+        indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('plane', new T.Float32BufferAttribute(planes, 1))
+  geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geometry.setIndex(indices)
+  const cards = new T.Mesh(geometry, material)
+  cards.renderOrder = 4
+  const original = geometry.index!.array.slice()
+  let last = ''
+  function mask(selected: Item[]) {
+    const key = selected.map((o) => o.offset).join('.')
+    if (last === key) return
+    const index = geometry.index!
+    index.array.set(original)
+    for (const item of selected) index.array.fill(0, item.offset, item.offset + 18)
+    index.needsUpdate = true
+    last = key
+  }
+  return { cards, items, mask }
+}
+
+function library(mat: T.Material, limit: number) {
+  const group = new T.Group()
+  const byId = new Map<number, T.InstancedMesh>()
+  function add(objects: T.Mesh[]) {
+    for (const node of objects) {
+      const instances = new T.InstancedMesh(node.geometry, mat, limit)
+      instances.frustumCulled = false
+      instances.visible = false
+      instances.count = 0
+      instances.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      byId.set(node.userData.stock, instances)
+      group.add(instances)
+    }
+  }
+  function use(current: Item[]) {
+    for (const mesh of byId.values()) mesh.count = 0
+    for (const item of current) {
+      const mesh = byId.get(item.id)!
+      mesh.setMatrixAt(mesh.count++, item.at)
+    }
+    for (const mesh of byId.values()) {
+      mesh.visible = mesh.count > 0
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
+    }
+  }
+  return { group, use, add, has: (id: number) => byId.has(id) }
+}
+
+export async function createCampus(
+  scene: T.Scene,
+  touch: boolean,
+  redraw: () => void,
+  progress: (text: string) => void,
+  walk: boolean,
+) {
+  if (typeof Worker !== 'undefined') {
+    try {
+      MeshoptDecoder.useWorkers(Math.min(2, navigator.hardwareConcurrency || 1))
+    } catch {
+      MeshoptDecoder.useWorkers(0)
+    }
+  }
+  progress('正在载入校园建筑与步行地图…')
+  const landscapeFiles = (key: Season) =>
+    Promise.all([
+      json<Forest>(key),
+      texture(key + '-trees.webp'),
+      texture(key + '-ao.webp', true),
+      texture(key + '-reflect.webp'),
+      texture(key + '-low.webp', true, true),
+    ])
+  const [manifest, grid, base, initial, [farStone], farCars, [roof], entrance] = await Promise.all([
+    json<Manifest>('campus'),
+    readGrid(root + 'walk.png'),
+    load('campus'),
+    landscapeFiles('green'),
+    load('stone-far'),
+    load('cars-far'),
+    load('canopies'),
+    walk ? load('b1_0_0') : null,
+  ])
+  const { uniforms, sky, buildings, stone, leaves } = lighting(
+    manifest.brick,
+    manifest.winterGrass,
+    manifest.winterHolly,
+  )
+  scene.add(sky)
+  for (const mesh of base) {
+    mesh.material = buildings
+    scene.add(mesh)
+  }
+  farStone.material = stone
+  farStone.geometry.computeVertexNormals()
+  roof.material = new T.MeshBasicMaterial({
+    color: 0xa6d3d7,
+    transparent: true,
+    opacity: 0.13,
+    depthWrite: false,
+    side: T.DoubleSide,
+  })
+  scene.add(farStone, roof)
+  let season: Season = 'green'
+  async function landscape(key: Season) {
+    const [data, atlas, ao, reflection, sun] = key === 'green' ? initial : await landscapeFiles(key)
+    return { ...plant(data, leaves), atlas, ao, reflection, sun }
+  }
+  type SeasonData = Awaited<ReturnType<typeof landscape>>
+  const seasons: Partial<Record<Season, SeasonData>> = {}
+  let current: SeasonData
+  const maxTrees = touch ? 12 : 26
+  const cars = manifest.cars.flatMap((stock) =>
+    stock.at.map((transform) => {
+      const at = matrix(transform)
+      return {
+        id: stock.id,
+        file: 'cars',
+        at,
+        offset: 0,
+        center: new T.Vector3().setFromMatrixPosition(at),
+        range: 100,
+        d: Infinity,
+      }
+    }),
+  )
+  const vehicles = library(buildings, cars.length),
+    distantCars = library(buildings, cars.length)
+  const trees = library(buildings, maxTrees)
+  distantCars.add(farCars)
+  scene.add(vehicles.group, distantCars.group, trees.group)
+  const requested = new Set<string>()
+  let statue: T.Mesh | undefined
+  const statueCenter = new T.Vector3(0, 4, -47)
+
+  const last = new T.Vector3(Infinity, 0, 0)
+  let pending = 0
+  let active = false
+  const tiles = manifest.tiles.map(([name, tier, variant, x, y, z, a, b, c]) => ({
+    name,
+    tier,
+    variant,
+    box: new T.Box3(new T.Vector3(x, y, z), new T.Vector3(a, b, c)),
+    wanted: false,
+    loading: false,
+    priority: 0,
+    last: 0,
+    retry: 0,
+    pieces: null as T.Mesh[] | null,
+  }))
+  function attach(tile: (typeof tiles)[number], pieces: T.Mesh[]) {
+    for (const mesh of pieces) {
+      mesh.material = buildings
+      mesh.visible = false
+      scene.add(mesh)
+    }
+    tile.pieces = pieces
+  }
+  if (entrance)
+    attach(
+      tiles.find((t) => t.name === 'b1_0_0')!,
+      entrance,
+    )
+  let warning = false
+  function failed(err: unknown) {
+    console.warn('校园细节载入失败', err)
+    if (!warning) {
+      warning = true
+      progress('部分细节暂未载入，请检查网络后刷新。')
+    }
+  }
+  function stream() {
+    if (!active) return
+    const available = tiles
+      .filter((t) => t.wanted && !t.loading && !t.pieces && t.retry < Date.now())
+      .sort((a, b) => a.priority - b.priority)
+    while (pending < (touch ? 2 : 3) && available.length) {
+      const t = available.shift()!
+      pending++
+      t.loading = true
+      load(t.name)
+        .then((pieces) => {
+          attach(t, pieces)
+          refresh()
+        })
+        .catch((e) => {
+          t.retry = Date.now() + 12000
+          failed(e)
+        })
+        .finally(() => {
+          pending--
+          t.loading = false
+          stream()
+        })
+    }
+  }
+  // Choose only nearby instances and maintain a bounded cache of detail cells.
+  function nearby(cam: T.Vector3) {
+    const cache = []
+    const now = performance.now()
+    for (const t of tiles) {
+      const d = t.box.distanceToPoint(cam)
+      const range = t.tier === 1 ? (touch ? 70 : 78) : touch ? 34 : 47
+      t.wanted = (t.variant === 'both' || t.variant === season) && d < range + (t.wanted ? 9 : 0)
+      t.priority = d + (t.tier - 1) * 29
+      if (t.wanted) t.last = now
+      if (t.pieces) {
+        for (const p of t.pieces)
+          p.visible = t.wanted && p.geometry.boundingBox!.distanceToPoint(cam) < range + 3
+        if (!t.wanted) cache.push(t)
+      }
+    }
+    for (const t of cache.sort((a, b) => b.last - a.last).slice(touch ? 5 : 16)) {
+      for (const mesh of t.pieces!) {
+        scene.remove(mesh)
+        mesh.geometry.dispose()
+      }
+      t.pieces = null
+    }
+    stream()
+    const stoneDistance = cam.distanceTo(statueCenter)
+    if (stoneDistance < 24)
+      request('stone', ([mesh]) => {
+        statue = mesh
+        mesh.geometry.computeVertexNormals()
+        mesh.material = stone
+        scene.add(mesh)
+      })
+    if (statue) statue.visible = stoneDistance < 22
+    farStone.visible = !statue?.visible
+    const near: Item[] = []
+    for (const item of current.items) {
+      item.d = item.center.distanceToSquared(cam)
+      if (item.d < item.range * item.range) near.push(item)
+    }
+    const candidates = near.sort((a, b) => a.d - b.d).slice(0, maxTrees)
+    for (const item of candidates) request(item.file, trees.add)
+    const kept = candidates.filter((item) => trees.has(item.id))
+    current.mask(kept)
+    trees.use(kept)
+    const close = [],
+      far = []
+    for (const car of cars) {
+      const d = car.center.distanceTo(cam)
+      if (d < 28) request('cars', vehicles.add)
+      if (d < 24 && vehicles.has(car.id)) close.push(car)
+      else if (d < 120) far.push(car)
+    }
+    vehicles.use(close)
+    distantCars.use(far)
+  }
+  function request(name: string, add: (nodes: T.Mesh[]) => void) {
+    if (!active || requested.has(name)) return
+    requested.add(name)
+    load(name)
+      .then((nodes) => {
+        add(nodes)
+        refresh()
+      })
+      .catch((err) => {
+        failed(err)
+        window.setTimeout(() => requested.delete(name), 12000)
+      })
+  }
+  function refresh() {
+    last.set(Infinity, 0, 0)
+    redraw()
+  }
+  async function change(key: Season) {
+    const data = seasons[key] ?? (await landscape(key))
+    const fresh = !seasons[key]
+    if (current) scene.remove(current.cards)
+    season = key
+    current = seasons[key] = data
+    scene.add(data.cards)
+
+    uniforms.atlas.value = data.atlas
+    uniforms.reflectMap.value = data.reflection
+    uniforms.occlusion.value = data.ao
+    uniforms.winter.value = key === 'winter' ? 1 : 0
+    if (key === 'winter') uniforms.sunDir.value.set(0.91 / 0.9, 1, 1.42 / 0.9)
+    else uniforms.sunDir.value.set(1.12 / 1.197, 1, 0.882 / 1.197)
+    uniforms.sunMap.value = current.sun
+    if (fresh) {
+      const source = current
+      texture(key + '-sun.webp', true, true)
+        .then((map) => {
+          source.sun.dispose()
+          source.sun = map
+          if (source !== current) return
+          uniforms.sunMap.value = map
+          redraw()
+        })
+        .catch(failed)
+    }
+    refresh()
+  }
+  function update(camera: T.PerspectiveCamera) {
+    const cam = camera.position
+    sky.position.copy(cam)
+    if (cam.distanceToSquared(last) < 0.38) return
+    last.copy(cam)
+    nearby(cam)
+  }
+  progress('正在准备校园光照…')
+  await change('green')
+  function play() {
+    active = true
+    last.set(Infinity, 0, 0)
+  }
+  return {
+    grid,
+    update,
+    change,
+    play,
+    stop() {
+      active = false
+    },
+  }
+}

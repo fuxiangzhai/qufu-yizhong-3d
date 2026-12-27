@@ -1,31 +1,165 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, existsSync } from 'node:fs'
-import { readStage, advance } from '../src/stage.ts'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
+import { PNG } from 'pngjs'
+import { MeshoptDecoder } from 'meshoptimizer/decoder'
+import { cell, floorAt, advance, places, width, height } from '../src/stage.ts'
 
-test('published scene configuration and assets are usable', () => {
-  const stage = readStage(JSON.parse(readFileSync('public/campus.json', 'utf8')))
-  if (stage.model) assert.ok(existsSync('public/' + stage.model))
-  for (const image of ['front', 'hall', 'walk', 'track', 'plaza', 'science']) {
+const models = 'public/models/'
+const read = (name) => JSON.parse(readFileSync(models + name + '.json', 'utf8'))
+const manifest = read('campus')
+const terrain = PNG.sync.read(readFileSync(models + 'walk.png'))
+const grid = new Uint8Array(width * height)
+for (let i = 0; i < grid.length; i++) grid[i] = terrain.data[4 * i]
+const exists = (name) => assert.ok(existsSync(models + name), name)
+
+test('the gallery and seasonal lighting resources ship with the site', () => {
+  for (const shot of ['front', 'hall', 'walk', 'track', 'plaza', 'science']) {
     for (const suffix of ['', '-sm', '-thumb'])
-      assert.ok(existsSync('public/art/' + image + suffix + '.webp'))
+      assert.ok(existsSync('public/art/' + shot + suffix + '.webp'))
+  }
+  for (const season of ['green', 'winter']) {
+    for (const map of ['ao', 'low', 'sun', 'reflect', 'trees']) exists(season + '-' + map + '.webp')
+  }
+  assert.equal(manifest.brick.length, 22)
+  assert.ok(manifest.tiles.some((t) => t[0] === 'b1_0_0'))
+  for (const [name, tier, variant, x, y, z, a, b, c] of manifest.tiles) {
+    assert.match(name, /^[bgw][12]_-?\d+_-?\d+$/)
+    assert.ok(tier === 1 || tier === 2)
+    assert.ok(['green', 'winter', 'both'].includes(variant))
+    assert.ok(x <= a && y <= b && z <= c)
+    exists(name + '.glb')
   }
 })
 
-test('walk bounds, wall sliding and long steps', () => {
-  const stage = readStage({ model: null })
-  stage.obstacles.push([-4, 1, 4, 1.05])
-  const p = { x: 0, z: 6 }
-  advance(stage, p, 1, -20)
-  assert.ok(p.x > 0.99 && p.z >= 1.39)
-  advance(stage, p, 81, 0)
-  assert.ok(p.x > 41 && p.x <= stage.bounds[2] - 0.34)
+test('every meshopt buffer decodes, indices fit, and both seasons reference valid geometry', async () => {
+  await MeshoptDecoder.ready
+  const stock = new Map()
+  const triangleCount = new Map()
+  for (const file of readdirSync(models).filter((f) => f.endsWith('.glb'))) {
+    const name = file.slice(0, -4)
+    const bytes = readFileSync(models + file)
+    assert.equal(bytes.toString('ascii', 0, 4), 'glTF', file)
+    assert.equal(bytes.readUInt32LE(4), 2)
+    assert.equal(bytes.readUInt32LE(8), bytes.length)
+    const end = 20 + bytes.readUInt32LE(12)
+    const data = JSON.parse(bytes.toString('utf8', 20, end))
+    stock.set(name, new Set(data.nodes.map((node) => node.extras.stock)))
+    const decoded = data.bufferViews.map((view) => {
+      const e = view.extensions.EXT_meshopt_compression
+      const start = end + 8 + e.byteOffset
+      const out = new Uint8Array(view.byteLength)
+      MeshoptDecoder.decodeGltfBuffer(
+        out,
+        e.count,
+        e.byteStride,
+        bytes.subarray(start, start + e.byteLength),
+        e.mode,
+        e.filter,
+      )
+      return out.buffer
+    })
+    let triangles = 0
+    for (const mesh of data.meshes) {
+      const prim = mesh.primitives[0]
+      const positions = data.accessors[prim.attributes.POSITION]
+      const surface = data.accessors[prim.attributes._SURFACE]
+      const indices = data.accessors[prim.indices]
+      assert.equal(positions.count, surface.count, file)
+      assert.equal(indices.count % 3, 0)
+      for (const value of new Float32Array(decoded[positions.bufferView])) {
+        if (!Number.isFinite(value)) assert.fail('Nonfinite vertex in ' + file)
+      }
+      const ArrayType = indices.componentType === 5123 ? Uint16Array : Uint32Array
+      for (const index of new ArrayType(decoded[indices.bufferView])) {
+        if (index >= positions.count) assert.fail('Invalid index in ' + file)
+      }
+      triangles += indices.count / 3
+    }
+    triangleCount.set(name, triangles)
+  }
+  assert.equal(triangleCount.get('stone'), 224624)
+  assert.ok(triangleCount.get('stone-far') < triangleCount.get('stone'))
+  let vehicles = 0
+  for (const car of manifest.cars) {
+    for (const name of ['cars', 'cars-far']) assert.ok(stock.get(name).has(car.id))
+    vehicles += car.at.length
+  }
+  assert.equal(vehicles, 68)
+  for (const [season, total, faces] of [
+    ['green', 4012, 3028229],
+    ['winter', 4108, 3048525],
+  ]) {
+    const forest = read(season)
+    assert.ok(forest.cols * forest.rows >= forest.stock.length * 3)
+    let trees = 0
+    for (const s of forest.stock) {
+      assert.ok(stock.get(s.file).has(s.stock))
+      assert.ok(s.at.every((m) => m.length === 12 && m.every(Number.isFinite)))
+      trees += s.at.length
+    }
+    assert.equal(trees, total)
+    const tiles = manifest.tiles.filter((t) => t[2] === 'both' || t[2] === season).map((t) => t[0])
+    assert.equal(
+      ['campus', 'canopies', 'stone', ...tiles].reduce((n, name) => n + triangleCount.get(name), 0),
+      faces,
+    )
+  }
 })
 
-test('the GLB entry accepts local files and refuses an obstructed start', () => {
-  const stage = { ...readStage({ model: null }), model: 'models/central.glb' }
-  assert.deepEqual(readStage(stage), stage)
-  assert.throws(() => readStage({ ...stage, model: 'https://example.com/central.glb' }))
-  assert.throws(() => readStage({ ...stage, model: 'models/../central.glb' }))
-  assert.throws(() => readStage({ ...stage, obstacles: [[-1, 26, 2, 30]] }))
+test('all starting points are connected on the baked walk surface', () => {
+  assert.equal(terrain.width, width)
+  assert.equal(terrain.height, height)
+  const seen = new Uint8Array(grid.length)
+  const queue = new Uint32Array(grid.length)
+  const [, x, n] = places[0]
+  queue[0] = cell(x, -n)
+  seen[queue[0]] = 1
+  let tail = 1
+  for (let k = 0; k < tail; k++) {
+    const i = queue[k]
+    for (const j of [i - 1, i + 1, i - width, i + width]) {
+      if (
+        !seen[j] &&
+        grid[j] &&
+        Math.abs((i % width) - (j % width)) <= 1 &&
+        Math.abs(grid[j] - grid[i]) < 39
+      ) {
+        seen[j] = 1
+        queue[tail++] = j
+      }
+    }
+  }
+  for (const [name, x, n] of places) {
+    assert.ok(Number.isFinite(floorAt(grid, x, -n)), name)
+    assert.equal(seen[cell(x, -n)], 1, name)
+  }
+})
+
+test('the central stairs ascend, the statue stops movement and the stone bridge crosses the pond', () => {
+  const p = { x: 0, z: -12.8 }
+  const top = advance(grid, p, 0, -36)
+  assert.ok(top >= 1 && p.z < -42 && p.z > -46)
+  const bridge = { x: 0, z: -112 }
+  assert.ok(advance(grid, bridge, 0, -16) > 0.42)
+  advance(grid, bridge, 0, -10)
+  assert.ok(bridge.z < -137.9)
+  const pond = { x: 5, z: -120 }
+  advance(grid, pond, 0, -16)
+  assert.ok(pond.z > -125)
+  const walk = { x: 20, z: -116.8 }
+  advance(grid, walk, 22, 0)
+  assert.ok(walk.x > 41)
+})
+
+test('long moves cannot tunnel through walls or leave the map, diagonal motion slides', () => {
+  const wall = new Uint8Array(width * height).fill(32)
+  const start = cell(0, 0)
+  wall.fill(0, start - 100, start + 100)
+  const p = { x: 0, z: 5 }
+  advance(wall, p, 3, -15)
+  assert.ok(p.x > 2.95 && p.z > 0 && p.z < 0.2)
+  advance(wall, p, 500, 0)
+  assert.ok(p.x > 291 && p.x < 292)
+  assert.equal(cell(292, 0), -1)
 })

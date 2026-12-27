@@ -1,31 +1,12 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { advance, type Stage } from './stage.ts'
+import { createCampus } from './campus'
+import { advance, eye, floorAt, places } from './stage.ts'
 
 export type Mode = 'walk' | 'orbit'
 export type Explorer = Awaited<ReturnType<typeof createExplorer>>
 
-async function buildModel(stage: Stage) {
-  if (!stage.model) {
-    const { createPlaza } = await import('./preview')
-    return createPlaza(stage)
-  }
-  const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
-    import('three/addons/loaders/GLTFLoader.js'),
-    import('three/addons/libs/meshopt_decoder.module.js'),
-  ])
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const glb = await loader.loadAsync(import.meta.env.BASE_URL + stage.model)
-  glb.scene.traverse((node) => {
-    if (node instanceof T.Mesh) {
-      node.receiveShadow = true
-      node.castShadow = !node.userData.noShadow
-    }
-  })
-  return glb.scene
-}
-
-export async function createExplorer(stage: Stage, onError: (message: string) => void) {
+export async function createExplorer(onError: (message: string) => void, initial: Mode) {
   const viewport = document.querySelector<HTMLElement>('#explore')!
   const host = document.querySelector<HTMLElement>('#world')!
   const tip = document.querySelector<HTMLElement>('#tip')!
@@ -38,76 +19,50 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
   if (!context) throw new Error('此设备暂时无法开启 WebGL 2。你仍可以在首页浏览六幅校园渲染图。')
 
   const scene = new T.Scene()
-  const subject = await buildModel(stage)
-  scene.add(subject)
-  const renderer = new T.WebGLRenderer({ canvas, context })
-  const extent = Math.max(80, stage.bounds[2] - stage.bounds[0], stage.bounds[3] - stage.bounds[1])
-  const camera = new T.PerspectiveCamera(62, 1, 0.11, extent * 6)
-  const focus = new T.Vector3(...stage.focus)
-  renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.35 : 1.75))
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
-  renderer.shadowMap.autoUpdate = false
-  renderer.shadowMap.needsUpdate = true
-  scene.background = new T.Color(0xbcd8eb)
-  scene.fog = new T.FogExp2(0xd4e0e0, 0.37 / extent)
-  const sky = new T.Mesh(
-    new T.SphereGeometry(extent * 4.7, 24, 14),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader: `
-      varying vec3 direction;
-      void main(){
-        direction = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      }
-    `,
-      fragmentShader: `
-      varying vec3 direction;
-      void main(){
-        vec3 dir = normalize(direction);
-        vec3 color=mix(vec3(.81,.86,.87),vec3(.085,.347,.691),smoothstep(-.05,.87,dir.y));
-        float sun=max(dot(dir,normalize(vec3(-.74,1.,.56))),0.);
-        color+=vec3(1.,.83,.64)*(.28*pow(sun,12.)+1.5*pow(sun,370.));
-        gl_FragColor=vec4(color,1.);
-        #include <colorspace_fragment>
-      }`,
-    }),
-  )
-  scene.add(sky)
-  const sun = new T.DirectionalLight(0xfff0d6, 2.19)
-  sun.position.set(-extent * 0.64, extent, extent * 0.48).add(focus)
-  sun.target.position.copy(focus)
-  sun.castShadow = true
-  sun.shadow.mapSize.setScalar(touch ? 1024 : 2048)
-  const frustum = extent * 0.74
-  Object.assign(sun.shadow.camera, {
-    left: -frustum,
-    right: frustum,
-    top: frustum,
-    bottom: -frustum,
-    near: 1,
-    far: extent * 2.6,
+  const renderer = new T.WebGLRenderer({ canvas, context, reversedDepthBuffer: true })
+  const camera = new T.PerspectiveCamera(57, 1, 0.21, 3300)
+  const focus = new T.Vector3(44, 1, -226)
+  let redrawFrame = 0,
+    ready = false
+  function redraw() {
+    if (!ready || redrawFrame || !available()) return
+    redrawFrame = requestAnimationFrame(() => {
+      redrawFrame = 0
+      render()
+    })
+  }
+  const campus = await createCampus(
+    scene,
+    touch,
+    redraw,
+    (message) => {
+      if (!ready) document.querySelector('#loading div')!.textContent = message
+      else if (available()) hint(message)
+    },
+    initial === 'walk',
+  ).catch((error) => {
+    renderer.dispose()
+    throw error
   })
-  sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.normalBias = 0.04
-  sun.shadow.bias = -0.00026
-  scene.add(new T.HemisphereLight(0xe8f5ff, 0xd6c5ae, 1.65), sun, sun.target)
+  const grid = campus.grid
+  let place = 0
   canvas.setAttribute('aria-label', '实时三维场景')
   host.replaceChildren(canvas)
   const orbit = new OrbitControls(camera, canvas)
-  orbit.enablePan = false
+  orbit.enablePan = true
+  orbit.screenSpacePanning = false
+  orbit.maxTargetRadius = 335
+  orbit.cursor.copy(focus)
   orbit.minPolarAngle = 0.055
   orbit.maxPolarAngle = Math.PI * 0.485
-  orbit.minDistance = extent * 0.36
-  orbit.maxDistance = extent * 1.94
+  orbit.minDistance = 24
+  orbit.maxDistance = 1490
 
   let mode: Mode = 'walk'
   let active = false,
     paused = false,
     lost = false
-  let yaw = stage.yaw,
+  let yaw = 0,
     pitch = 0.098
   let last = 0,
     frame = 0,
@@ -146,15 +101,44 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
 
   function render() {
     if (!available()) return
-    sky.position.copy(camera.position)
+    campus.update(camera)
     renderer.render(scene, camera)
+  }
+  let ideal = 1,
+    samples = 0,
+    elapsed = 0,
+    recover = 0
+  // Slow GPUs can trade some pixel density for steadier motion. Restore
+  // full detail after input stops and avoid reallocating every frame.
+  function motionQuality(dt: number) {
+    if (dt <= 0 || dt > 0.1) return
+    elapsed += dt
+    if (++samples < 20) return
+    const current = renderer.getPixelRatio()
+    if (elapsed > 0.67 && current > ideal * 0.74) {
+      renderer.setPixelRatio(Math.max(ideal * 0.72, current * 0.83))
+    }
+    elapsed = 0
+    samples = 0
+  }
+  function restoreQuality() {
+    if (!available() || frame || renderer.getPixelRatio() === ideal) return
+    renderer.setPixelRatio(ideal)
+    render()
   }
   function resize() {
     if (!active) return
     const w = host.clientWidth || 1,
       h = host.clientHeight || 1
     camera.aspect = w / h
-    camera.fov = mode === 'orbit' ? (w < h ? 70 : 50) : w < h ? 81 : 63
+    camera.fov = mode === 'orbit' ? (w < h ? 67 : 50) : w < h ? 78 : 56
+    camera.near = mode === 'orbit' ? Math.min(2, Math.max(0.23, camera.position.y * 0.003)) : 0.21
+    ideal = Math.min(
+      devicePixelRatio,
+      touch ? 1.55 : 1.65,
+      Math.sqrt((touch ? 1000000 : 2360000) / (w * h)),
+    )
+    renderer.setPixelRatio(ideal)
     camera.updateProjectionMatrix()
     renderer.setSize(w, h, false)
     render()
@@ -164,21 +148,34 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
     if (!walking()) return
     const dt = Math.min(0.08, Math.max(0, (now - last) / 1000))
     last = now
+    if (keys.size || joystick !== undefined) motionQuality(dt)
     const held = (key: string, arrow: string) => Number(keys.has(key) || keys.has(arrow))
     const x = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + stickX
     const z = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp') + stickZ
     const distance =
       (dt * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.25)) /
       Math.max(1, Math.hypot(x, z))
-    advance(
-      stage,
+    const level = advance(
+      grid,
       camera.position,
       (x * Math.cos(yaw) + z * Math.sin(yaw)) * distance,
       (z * Math.cos(yaw) - x * Math.sin(yaw)) * distance,
     )
+    camera.position.y = T.MathUtils.lerp(camera.position.y, level + eye, 1 - Math.exp(-dt * 16))
     camera.rotation.set(pitch, yaw, 0, 'YXZ')
     render()
-    if ([...keys].some((k) => !k.startsWith('Shift')) || stickX || stickZ) schedule()
+    if (
+      [...keys].some((k) => !k.startsWith('Shift')) ||
+      stickX ||
+      stickZ ||
+      Math.abs(camera.position.y - level - eye) > 0.002
+    )
+      schedule()
+    else {
+      samples = elapsed = 0
+      clearTimeout(recover)
+      if (renderer.getPixelRatio() !== ideal) recover = window.setTimeout(restoreQuality, 320)
+    }
   }
   function schedule() {
     if (walking() && !frame) frame = requestAnimationFrame(step)
@@ -198,6 +195,7 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
     drag = undefined
     clearStick()
     if (document.pointerLockElement === canvas) document.exitPointerLock()
+    samples = elapsed = 0
     if (frame) cancelAnimationFrame(frame)
     frame = 0
   }
@@ -210,21 +208,27 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
     })
     orbit.enabled = mode === 'orbit'
     if (orbit.enabled) {
-      camera.position.set(...stage.orbit)
+      const tall = host.clientHeight > host.clientWidth
+      camera.position.set(56, tall ? 744 : 477, tall ? 250 : 167)
       orbit.target.copy(focus)
       orbit.update()
-      hint(touch ? '拖动旋转 · 双指缩放' : '拖动旋转 · 滚轮缩放')
+      hint(touch ? '拖动旋转 · 双指缩放或平移' : '拖动旋转 · 滚轮缩放 · 右键平移')
     } else {
-      camera.position.set(...stage.spawn)
-      yaw = stage.yaw
-      pitch = 0.098
+      const [, x, north, tx, ty, elevation] = places[place]
+      camera.position.set(x, floorAt(grid, x, -north) + eye, -north)
+      yaw = Math.atan2(x - tx, ty - north)
+      pitch = elevation
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
       hint(touch ? '左侧摇杆移动 · 滑动画面环顾' : 'WASD 移动 · 点击画面锁定鼠标 · Esc 释放')
     }
     resize()
   }
   orbit.addEventListener('change', () => {
-    if (mode === 'orbit') render()
+    if (mode === 'orbit') {
+      camera.near = T.MathUtils.clamp(camera.position.y * 0.003, 0.21, 2)
+      camera.updateProjectionMatrix()
+      redraw()
+    }
   })
   window.addEventListener('resize', resize)
   window.addEventListener('blur', clearInput)
@@ -232,6 +236,7 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
     if (document.hidden) clearInput()
   })
   window.addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLSelectElement) return
     if (!walking() || e.ctrlKey || e.metaKey || e.altKey || !movementKeys.includes(e.code)) return
     e.preventDefault()
     if (!frame) last = performance.now()
@@ -314,10 +319,35 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
   })
   canvas.addEventListener('webglcontextrestored', () => {
     lost = false
-    renderer.shadowMap.needsUpdate = true
     render()
   })
 
+  const destinations = document.querySelector<HTMLSelectElement>('#places')!
+  places.forEach(([name], i) => destinations.add(new Option(name, String(i))))
+  destinations.onchange = () => {
+    place = Number(destinations.value)
+    destinations.value = ''
+    destinations.blur()
+    switchTo('walk')
+    hint(places[place][0])
+  }
+  const season = document.querySelector<HTMLButtonElement>('#season')!
+  season.onclick = async () => {
+    const winter = season.getAttribute('aria-pressed') !== 'true'
+    season.disabled = true
+    hint(winter ? '正在载入落叶季…' : '正在载入有叶季…')
+    try {
+      await campus.change(winter ? 'winter' : 'green')
+      season.setAttribute('aria-pressed', String(winter))
+      season.querySelector('span')!.textContent = winter ? '落叶季' : '有叶季'
+      hint(winter ? '已切换到落叶季' : '已切换到有叶季')
+    } catch {
+      hint('季节资源暂时无法载入，请重试')
+    } finally {
+      season.disabled = false
+    }
+  }
+  ready = true
   return {
     mode: switchTo,
     reset: () => switchTo(mode),
@@ -335,9 +365,12 @@ export async function createExplorer(stage: Stage, onError: (message: string) =>
       if (lost) throw new Error('图形环境还未恢复，请刷新页面后重试。')
       active = true
       paused = false
+      place = 0
+      campus.play()
       switchTo(next)
     },
     hide() {
+      campus.stop()
       active = false
       orbit.enabled = false
       clearInput()

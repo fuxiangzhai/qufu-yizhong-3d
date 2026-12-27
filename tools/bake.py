@@ -1,0 +1,249 @@
+"""Bake view-independent coverage maps, tree impostors and a collision grid.
+
+Run from the website root after tools/extract.py. Coordinates in this offline
+stage use Blender's east/north/up convention. No geometry is saved to Blender.
+"""
+
+import collections
+import ctypes as C
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+TMP = Path(".checks/v29")
+PUB = Path("public/models")
+PUB.mkdir(exist_ok=True)
+lib = C.CDLL(str((TMP / "raster.so").resolve()))
+
+
+def ptr(a):
+    assert a.flags.c_contiguous
+    return C.c_void_p(a.ctypes.data)
+
+
+def fl(*args):
+    return [C.c_float(v) for v in args]
+
+
+def source(season):
+    root = TMP / season
+    d = json.loads((root / "info.json").read_text())
+    obs = collections.defaultdict(list)
+    for obj in d["objects"]:
+        obs[obj["id"]].append(np.array(obj["transform"], dtype=np.float32))
+    for mesh in d["meshes"]:
+        i = mesh["id"]
+        with np.load(root / f"{i}.npz") as z:
+            yield mesh, obs[i], z["p"], z["t"], z["m"], z["s"], z["c"], d["materials"]
+
+
+def is_tree(mesh):
+    return mesh["name"].startswith(("苗圃", "无叶季"))
+
+
+def is_car(mesh):
+    return "共享车身" in mesh["name"]
+
+
+def world(p, at):
+    return p @ at[:, :3].T + at[:, 3]
+
+
+def srgb(mats):
+    return np.array([m["color"] for m in mats], dtype=np.uint8)
+
+
+def normalized(v):
+    return v / np.maximum(1e-11, np.linalg.norm(v, axis=1))[:, None]
+
+
+def normal(tri):
+    return normalized(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))
+
+
+def as_image(x):
+    return Image.fromarray(np.clip(x, 0, 255).astype("uint8"))
+
+
+# Light space spans 640 m. The two channels map the sun and local sky occlusion.
+def maps(season):
+    winter = season == "winter"
+    dim = 4096
+    shadow = np.zeros((dim, dim), np.float32)
+    overhead = np.zeros((2048, 2048), np.float32)
+    reflect = np.zeros((1024, 1024, 4), np.uint8)
+    depth = np.full((1024, 1024), -1, np.float32)
+    w, h = 2440, 2890
+    ground = np.full((h, w), -0.5, np.float32)
+    wall = np.zeros((h, w), np.uint8)
+    sx, sy = (0.91 / 0.9, -1.42 / 0.9) if winter else (1.12 / 1.197, -0.882 / 1.197)
+    for mesh, obs, p, t, m, s, colors, mats in source(season):
+        tree = is_tree(mesh)
+        vehicle = is_car(mesh)
+        if not tree:
+            water = np.array([i["name"] in ["镜池", "子在川 · 柳荫水色"] for i in mats])
+            steps = any(
+                k in mesh["name"]
+                for k in [
+                    "中轴荷池桥",
+                    "栏杆桥",
+                    "扇形跌水",
+                    "扇形台面",
+                    "三级旗台",
+                    "台阶花池",
+                    "内院 · 积水",
+                    "西看台",
+                ]
+            )
+            clear = np.array([i["name"] == "廊顶夹胶清玻璃" for i in mats])[m]
+            t, m = t[~clear], m[~clear]
+            rail = np.array(
+                [
+                    any(
+                        q in i["name"]
+                        for q in [
+                            "栏板",
+                            "栏杆",
+                            "桥栏",
+                            "拉丝钢",
+                            "护栏",
+                            "护网",
+                            "花钵",
+                            "栏板",
+                            "浸塑",
+                        ]
+                    )
+                    for i in mats
+                ]
+            )
+            kinds = np.where(water[m], 1, 2 if steps else 0).astype(np.uint8)
+            kinds[rail[m]] = 4
+            if "荷叶" in mesh["name"]:
+                kinds[:] = 3
+            if "北区落叶" in mesh["name"]:
+                kinds[:] = 3
+            if "廊亭" in mesh["group"]:
+                kinds[[mats[j]["name"].startswith("廊架") for j in m]] = 4
+        else:
+            bark = np.array([i["name"].startswith("树皮") for i in mats])[m]
+        color = srgb(mats)[m].copy()
+        if tree and colors.size:
+            color[~bark] = colors[t[~bark, 0]]
+        for at in obs:
+            if (tree or vehicle) and not (-259 < at[0, 3] < 392 and -135 < at[1, 3] < 590):
+                continue
+            if tree:
+                x, y, _z = at[:, 3]
+                if not winter and -192 < x < 294 and -28 < y < 550 and "灌木" not in mesh["name"]:
+                    r = max(at[2, 2] * 0.014, 0.11)
+                    xx, yy = round((x + 196) * 5), round((y + 32) * 5)
+                    n = round(r * 5)
+                    wall[yy - n : yy + n + 1, xx - n : xx + n + 1] |= 1
+            tri = np.ascontiguousarray(world(p, at)[t], np.float32)
+            if not winter and not tree:
+                lib.walk(ptr(tri), ptr(kinds), len(t), ptr(ground), ptr(wall), w, h, *fl(-196, -32, 5))
+            lib.terrain(ptr(tri), ptr(color), len(t), ptr(depth), ptr(reflect), 1024)
+            lib.project(ptr(tri), len(t), ptr(shadow), dim, dim, *fl(-292, -50, dim / 640, sx, sy))
+            lib.project(ptr(tri), len(t), ptr(overhead), 2048, 2048, *fl(-292, -50, 2048 / 640, 0, 0))
+    # 25 cm vertical resolution, 15.6 cm horizontal texels.
+    light = as_image(np.rint(shadow * 4))
+    light.save(PUB / (season + "-sun.webp"), lossless=True, method=5)
+    light.resize((1024, 1024), Image.Resampling.NEAREST).save(
+        PUB / (season + "-low.webp"), lossless=True, method=4
+    )
+    Image.fromarray(reflect).save(PUB / (season + "-reflect.webp"), quality=70, method=4)
+    roof = as_image(overhead * 15.8)
+    canopy = as_image(overhead * 116)
+    # Occlusion along bases, independent from the directional shadow.
+    ao = Image.blend(
+        roof.filter(ImageFilter.GaussianBlur(11)), canopy.filter(ImageFilter.GaussianBlur(2.6)), 0.43
+    )
+    ao.save(PUB / (season + "-ao.webp"), quality=84, method=6)
+    if not winter:
+        blocked = ((wall & 1) > 0) | (((wall & 2) > 0) & ((wall & 4) == 0)) | (ground < -0.42)
+        # Store an unsigned floor height in cm, reserve zero for obstacles.
+        blocked = np.asarray(as_image(blocked * 255).filter(ImageFilter.MaxFilter(3))) > 0
+        nav = np.where(blocked, 0, np.clip(32 + np.rint(ground * 100), 1, 254)).astype(np.uint8)
+        Image.fromarray(nav).save(PUB / "walk.png", optimize=True)
+        Image.fromarray(nav).transpose(Image.Transpose.FLIP_TOP_BOTTOM).resize((976, 1156)).point(
+            lambda v: min(255, v * 4)
+        ).save(TMP / "map.png")
+        print("Walkable surface", round((nav > 0).mean() * 100, 2), "%")
+
+
+def atlas(season):
+    stock = []
+    for mesh, obs, p, t, m, s, colors, mats in source(season):
+        if is_tree(mesh):
+            stock.append((mesh, obs, p, t, m, colors, mats))
+    # Two perpendicular elevations and a top view per tree. Use the real
+    # Chlorophyll attribute and identical local bounds to the detailed crown.
+    tile = 192
+    cols = 12
+    rows = math.ceil(len(stock) * 3 / cols)
+    sheet = Image.new("RGBA", (cols * tile, rows * tile))
+    listing = []
+    for i, (mesh, obs, p, t, m, colors, mats) in enumerate(stock):
+        leaf = np.array([a["name"].startswith("树叶") for a in mats])[m]
+        color = srgb(mats)[m]
+        if colors.size:
+            color[leaf] = colors[t[leaf]].mean(1)
+        tri = p[t]
+        center = tri.mean(1)
+        norm = normal(tri)
+        tilt = np.clip((center[:, 2] - 0.23) * 0.4, -0.2, 0.38)
+        brightness = 0.76 + tilt + 0.18 * np.abs(norm @ np.array([0.5, -0.4, 0.65], np.float32))
+        color = np.clip(color * brightness[:, None], 0, 255).astype(np.uint8)
+        if "无叶" in mesh["name"]:
+            color[:] = np.maximum(color, 45)
+        white = (center[:, 2] < 0.085) & ~leaf
+        color[white] = [178, 175, 162]
+        lo, hi = p.min(0), p.max(0)
+        # Render orthographic views directly into the atlas at 2x resolution.
+        for axis, (a, b, c, sgn) in enumerate([(0, 2, 1, -1), (1, 2, 0, 1), (0, 1, 2, 1)]):
+            n = tile * 2
+            points = p[:, [a, b, c]].copy()
+            points[:, 0] = 6 + (p[:, a] - lo[a]) / (hi[a] - lo[a]) * (n - 12)
+            points[:, 1] = 6 + (hi[b] - p[:, b]) / (hi[b] - lo[b]) * (n - 12)
+            points[:, 2] *= sgn
+            arr = np.zeros((n, n, 4), np.uint8)
+            tris = np.ascontiguousarray(points[t], np.float32)
+            col = np.ascontiguousarray(
+                np.clip(
+                    color
+                    * (
+                        0.88
+                        + 0.15 * (0.5 + sgn * (center[:, c] - (hi[c] + lo[c]) * 0.5) / (hi[c] - lo[c]))
+                    )[:, None],
+                    0,
+                    255,
+                ),
+                np.uint8,
+            )
+            lib.atlas(ptr(tris), ptr(col), len(t), ptr(arr), n, n)
+            thumb = Image.fromarray(arr).resize((tile, tile), Image.Resampling.LANCZOS)
+            if "无叶季" in mesh["name"]:
+                thumb.putalpha(thumb.getchannel("A").point(lambda a: min(255, a * 1.75)))
+            j = i * 3 + axis
+            sheet.paste(thumb, (j % cols * tile, j // cols * tile))
+        listing.append({"id": mesh["id"], "low": lo.tolist(), "high": hi.tolist(), "n": len(obs)})
+    sheet.putalpha(sheet.getchannel("A").point(lambda x: min(255, max(0, round(x / 17) * 17))))
+    sheet.save(PUB / (season + "-trees.webp"), quality=84, method=4)
+    (TMP / (season + "-atlas.json")).write_text(
+        json.dumps({"cols": cols, "rows": rows, "stock": listing})
+    )
+
+
+if __name__ == "__main__":
+    for season in ("green", "winter"):
+        now = time.time()
+        if "atlas" not in sys.argv:
+            maps(season)
+        if "maps" not in sys.argv:
+            atlas(season)
+        print(season, round(time.time() - now, 1), "s", flush=True)
