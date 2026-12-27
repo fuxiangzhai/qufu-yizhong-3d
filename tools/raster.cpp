@@ -67,7 +67,7 @@ extern "C" void walk(const Face *faces, const uint8_t *kind, int n, float *groun
             continue;
         Point a = screen(t[0]), b = screen(t[1]), c = screen(t[2]);
         float delta = max(abs(b.x - a.x), abs(b.y - a.y));
-        if (hi - lo < .005f && hi < 1.21f) {
+        if ((hi - lo < .005f || kind[i] == 2) && hi < 1.21f) {
             raster(a, b, c, w, h, [&](int j, float z) {
                 if (z > ground[j])
                     ground[j] = z;

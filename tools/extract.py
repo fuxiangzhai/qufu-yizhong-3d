@@ -71,7 +71,7 @@ def extract(out):
                 "max": points.max(0).tolist(),
             }
             index[orig] = meta
-            foliage = orig.color_attributes.get("Chlorophyll")
+            foliage = orig.color_attributes.get("Chlorophyll") or orig.color_attributes.get("Blade")
             rgb = np.empty((0, 3), dtype=np.uint8)
             if foliage:
                 colors = array(foliage.data, "color", 4, "<f4")

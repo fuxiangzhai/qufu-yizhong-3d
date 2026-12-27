@@ -6,7 +6,7 @@ import { PNG } from 'pngjs'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { cell, floorAt, advance, places, width, height } from '../src/stage.ts'
 
-const models = 'public/models/'
+const models = 'public/models/v47/'
 const read = (name) => JSON.parse(readFileSync(models + name + '.json', 'utf8'))
 const manifest = read('campus')
 const terrain = PNG.sync.read(readFileSync(models + 'walk.png'))
@@ -27,6 +27,7 @@ test('the gallery and seasonal lighting resources ship with the site', () => {
   for (const walk of [false, true]) {
     const names = firstView(walk)
     names.forEach(exists)
+    assert.ok(!names.some((file) => /^(crowd|ceremony|meet-)/.test(file)))
     assert.equal(names.includes('b1_0_0.glb'), walk)
     assert.equal(names.length, new Set(names).size)
   }
@@ -89,15 +90,31 @@ test('every meshopt buffer decodes, indices fit, and both seasons reference vali
   }
   assert.equal(triangleCount.get('stone'), 224624)
   assert.ok(triangleCount.get('stone-far') < triangleCount.get('stone'))
+  const people = read('crowd')
+  assert.equal(people.length, 24)
+  assert.equal(
+    people.reduce((count, group) => count + group.at.length, 0),
+    2640,
+  )
+  for (const group of people) {
+    for (const lod of ['crowd', 'crowd-far']) assert.ok(stock.get(lod).has(group.id))
+    assert.ok(group.at.every((m) => m.length === 12 && m.every(Number.isFinite)))
+  }
+  assert.equal(triangleCount.get('ceremony'), 31648)
+  assert.ok(triangleCount.get('crowd-far') < triangleCount.get('crowd') / 3)
+  exists('meet-sun.webp')
   let vehicles = 0
   for (const car of manifest.cars) {
     for (const name of ['cars', 'cars-far']) assert.ok(stock.get(name).has(car.id))
     vehicles += car.at.length
   }
-  assert.equal(vehicles, 68)
+  assert.equal(vehicles, 76)
+  // The eight added parking bays along the west avenue are distinct.
+  const spots = manifest.cars.flatMap((car) => car.at.map((m) => [m[3], m[7], m[11]].join(',')))
+  assert.equal(new Set(spots).size, vehicles)
   for (const [season, total, faces] of [
-    ['green', 4012, 3028229],
-    ['winter', 4108, 3048525],
+    ['green', 3995, 3321527],
+    ['winter', 4108, 3339972],
   ]) {
     const forest = read(season)
     assert.ok(forest.cols * forest.rows >= forest.stock.length * 3)
@@ -139,7 +156,12 @@ test('all starting points are connected on the baked walk surface', () => {
       }
     }
   }
-  for (const [name, x, n] of places) {
+  assert.equal(places.length, 15)
+  for (const [name, x, n, tx, tn] of places) {
+    const p = { x, z: -n }
+    const scale = 6 / Math.hypot(tx - x, tn - n)
+    advance(grid, p, (tx - x) * scale, (n - tn) * scale)
+    assert.ok(Math.hypot(p.x - x, p.z + n) > 5.9, name)
     assert.ok(Number.isFinite(floorAt(grid, x, -n)), name)
     assert.equal(seen[cell(x, -n)], 1, name)
   }
@@ -147,6 +169,9 @@ test('all starting points are connected on the baked walk surface', () => {
 
 test('the central stairs ascend, the statue stops movement and the stone bridge crosses the pond', () => {
   const p = { x: 0, z: -12.8 }
+  // Sample the inclined deck as well as both landings.
+  const levels = [31, 33, 35, 37, 39].map((n) => floorAt(grid, 0, -n))
+  assert.ok(levels.every((z, i) => Number.isFinite(z) && (!i || z > levels[i - 1])))
   const top = advance(grid, p, 0, -36)
   assert.ok(top >= 1 && p.z < -42 && p.z > -46)
   const bridge = { x: 0, z: -112 }

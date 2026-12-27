@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Convert the two finished scenes into the public runtime assets.
+# Convert the four finished scenes into the public runtime assets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source_dir="${1:?Pass the directory containing scene.blend and winter.blend}"
-work=.checks/v29
+source_dir="${1:?Pass the directory containing scene.blend, winter.blend, plaza.blend and meet.blend}"
+work=.checks/v47
 mkdir -p "$work"
 export OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
-for file in scene.blend winter.blend; do
+for file in scene.blend winter.blend plaza.blend meet.blend; do
   test -r "$source_dir/$file" || { echo "Missing $file" >&2; exit 1; }
 done
 extract() {
@@ -15,6 +15,8 @@ extract() {
 }
 extract scene.blend green
 extract winter.blend winter
+extract plaza.blend plaza
+extract meet.blend meet
 "${CXX:-c++}" -std=c++17 -O3 -shared -fPIC tools/raster.cpp -o "$work/raster.so"
 "${PYTHON:-python3}" tools/bake.py
 "${PYTHON:-python3}" tools/prepare.py

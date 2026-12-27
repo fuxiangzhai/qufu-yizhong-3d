@@ -6,11 +6,14 @@
     <meta name="theme-color" content="#122638" />
     <meta
       name="description"
-      content="重返曲阜一中。看看明德广场、弘毅楼和田径场的三维重建，体验第一人称步行与空中俯瞰。"
+      content="重返曲阜一中。从明德石桥走到西操场，再去田径场看秋运会开幕式，体验第一人称步行与空中俯瞰。"
     />
     <meta property="og:title" content="重返曲阜一中 · 3D 校园漫游" />
     <meta property="og:description" content="那些走过无数次的路，终于可以再走一遍。" />
-    <meta property="og:image" content="https://fuxiangzhai.github.io/qufu-yizhong-3d/art/front.webp" />
+    <meta
+      property="og:image"
+      content="https://fuxiangzhai.github.io/qufu-yizhong-3d/art/front.webp?v=47"
+    />
     <meta property="og:url" content="https://fuxiangzhai.github.io/qufu-yizhong-3d/" />
     <title>重返曲阜一中 · 3D 校园漫游</title>
     <link rel="icon" href="/qf.svg" type="image/svg+xml" />
@@ -59,8 +62,8 @@
     <main id="home">
       <div id="backdrop">
         <img
-          src="/art/front.webp"
-          srcset="/art/front-sm.webp 1112w, /art/front.webp 2220w"
+          src="/art/front.webp?v=47"
+          srcset="/art/front-sm.webp?v=47 1112w, /art/front.webp?v=47 2220w"
           sizes="(max-width: 650px) 1100px, 100vw"
           fetchpriority="high"
           alt="明德广场两侧的弧形教学楼和中央雕像，Blender 渲染"
@@ -99,7 +102,12 @@
             <svg><use href="#sky" /></svg>空中俯瞰
           </button>
         </div>
-        <div id="edition">两季校园 · 11 处漫游起点</div>
+        <div id="edition">
+          双季校园 · 15 处起点 <b>／</b>
+          <button data-start="meet">
+            秋运会开幕式<svg><use href="#arrow" /></svg>
+          </button>
+        </div>
       </section>
 
       <footer>
@@ -150,6 +158,9 @@
           ><button data-mode="orbit" aria-label="俯瞰">
             <svg><use href="#sky" /></svg>俯瞰
           </button>
+          <button data-mode="meet" aria-label="秋运会开幕式">
+            <svg viewBox="0 0 24 24"><path d="M5 22V3m0 1c6-5 8 4 15 0v10c-7 4-9-5-15 0" /></svg>秋运会
+          </button>
         </div>
         <div class="tools">
           <button id="reset" class="circle" aria-label="回到初始视角" title="回到初始视角">
@@ -191,7 +202,8 @@
       <p>「重返曲阜一中」是一项个人创作，想把记忆中的春秋西路校区留在浏览器里。项目与校方无隶属关系。</p>
       <p>首页的六张图来自用代码搭建的 Blender 场景，建筑细节与尺度有推测成分。</p>
       <p id="about-stage">
-        你可以在这座校园里步行、俯瞰，切换有叶季和落叶季。网页按距离加载细节，光影与离线渲染略有差异。
+        秋运会场景参考了 2024
+        年的开幕式。人物由程序生成，人数和座次均为推测。网页按距离加载细节，光影与离线渲染略有差异。
       </p>
       <a href="https://github.com/fuxiangzhai/qufu-yizhong-3d" target="_blank" rel="noopener"
         ><svg><use href="#github" /></svg> 在 GitHub 查看项目 <svg><use href="#arrow" /></svg
@@ -212,6 +224,8 @@
       <p>
         拖动旋转，滚轮或双指缩放，右键拖动或双指拖动可平移。用「前往地点」跳转到新的步行起点，点击季节按钮切换树木与光照。
       </p>
+      <h3>秋运会</h3>
+      <p>用俯瞰操作查看开幕式。点击「步行」或「俯瞰」返回日常校园，恢复原来的季节。</p>
       <button class="main-action dismiss">知道了</button>
     </dialog>
     <dialog class="panel" id="issue" aria-labelledby="issue-title">

@@ -4,7 +4,7 @@ import collections
 import json
 
 import numpy as np
-from bake import PUB, TMP, is_car, is_tree, source, srgb, world
+from bake import PUB, TMP, ceremony, is_car, is_tree, source, srgb, world
 
 DIR = TMP / "geo"
 DIR.mkdir(exist_ok=True)
@@ -24,18 +24,25 @@ def code(material):
     if name in ("子在川 · 柳荫水色", "镜池", "旧地面 · 小片积水"):
         return 2
     if material["glass"] or any(
-        c in name for c in ["窗玻璃", "带色玻璃", "远景窗", "车辆 · glass", "车辆 · tint"]
+        c in name
+        for c in ["窗玻璃", "带色玻璃", "远景窗", "车辆 · glass", "车辆 · tint", "城市玻璃", "展窗反射"]
     ):
         return 1
+    if name.startswith(("桥面 · 烧面板", "石桥 · 踏面火烧板")):
+        return 11
+    if name in ("石桥 · 芝麻灰石栏", "石桥 · 柱础浅色凿面"):
+        return 12
     if name == "草地":
         return 9
     if name == "冬青":
         return 10
     if name in ("北侧空地", "校外 · 短草坪", "校外 · 草坪间色", "绿地土壤"):
         return 3
-    if name.startswith(("树叶", "月季叶", "荷叶", "冬青", "黄杨", "修剪灌丛", "南门 · 冬青")):
+    if name.startswith(
+        ("枝叶 33", "地被 33", "树叶", "月季叶", "荷叶", "冬青", "黄杨", "修剪灌丛", "南门 · 冬青")
+    ):
         return 4
-    if name.startswith(("树皮", "冬枝", "冬芽", "残叶")):
+    if name.startswith(("枝干 33", "树皮", "冬枝", "冬芽", "残叶")):
         return 5
     if any(
         c in name
@@ -43,6 +50,8 @@ def code(material):
             "不锈钢",
             "鎏金",
             "金箔",
+            "金字",
+            "填金",
             "钛灰",
             "金属车漆",
             "钢管",
@@ -142,13 +151,26 @@ def split(p, t, m, lut, variant, tag):
         )
 
 
+def palette(mats):
+    lut = np.column_stack((srgb(mats), np.array([code(a) for a in mats], np.uint8)))
+    # Blender applies a linear multiplier to a shared base color. The four
+    # stone finishes therefore have identical diffuse swatches on export.
+    for j, material in enumerate(mats):
+        if material["name"].startswith("桥面 · 烧面板 "):
+            factor = (0.883, 0.916, 1.062, 1.123)[int(material["name"].split()[-1])]
+            lut[j, :3] = np.rint((lut[j, :3] + 14.025) * factor ** (1 / 2.4) - 14.025)
+    return lut
+
+
 def collect(season):
     forest = json.loads((TMP / (season + "-atlas.json")).read_text())
     trees = {s["id"]: s for s in forest["stock"]}
     cars = []
+    last_mats = None
     for mesh, obs, p, t, m, s, colors, mats in source(season):
-        if mesh["id"] == 0:
-            lut = np.column_stack((srgb(mats), np.array([code(a) for a in mats], np.uint8)))
+        if mats is not last_mats:
+            last_mats = mats
+            lut = palette(mats)
         tree, car = is_tree(mesh), is_car(mesh)
         if tree or car:
             if car and season != "green":
@@ -178,6 +200,8 @@ def collect(season):
                 )
                 if label == "bare":
                     label += "-" + str(mesh["id"] // 10)
+                if name.startswith("复叶 33"):
+                    label += "-dense"
                 key = species.setdefault(name, len(species))
                 desc.update(file="tree-" + label, stock=key)
                 if ("tree-" + label, key) in batches:
@@ -187,15 +211,49 @@ def collect(season):
             else:
                 queue(("cars", mesh["id"]), p, t, m, lut, colors)
             continue
-        winter = mesh["group"].startswith("冬季｜") or "北区落叶" in mesh["name"]
-        if season == "winter" and not winter:
+        name = mesh["name"]
+        seasonal = (
+            mesh["group"].startswith("冬季｜")
+            or "北区落叶" in name
+            or "田田荷叶" in name
+            or name.startswith(
+                (
+                    "地被 33",
+                    "西场路 · 树穴土面和路缘枯叶",
+                    "公寓 4 · 防水层、检修盖及集热支座",
+                    "北侧住宅 · 分层檐口和窗组",
+                )
+            )
+        )
+        if season == "winter" and not seasonal:
             continue
-        assert len(obs) == 1, mesh["name"]
-        p = world(p, obs[0])
+        variant = season if seasonal else "both"
+        if name.startswith("地被 33"):
+            # Preserve the per-vertex Blade paint. Each blade is one five-face
+            # strip. Keep whole blades, cull them in small groups by distance.
+            pts = world(p, obs[0])
+            blades = t.reshape(-1, 5, 3)[::3]
+            ids = m.reshape(-1, 5)[::3]
+            center = pts[blades[:, 0, 0]]
+            cells = np.floor((center[:, :2] + [50, 7]) / 100).astype(int)
+            for x, y in np.unique(cells, axis=0):
+                here = (cells[:, 0] == x) & (cells[:, 1] == y)
+                queue(
+                    (variant, 2, int(x), int(y), 510),
+                    pts,
+                    blades[here].reshape(-1, 3),
+                    ids[here].ravel(),
+                    lut,
+                    colors,
+                )
+            continue
+        if len(obs) > 1:
+            t = np.vstack([t + len(p) * i for i in range(len(obs))])
+            m = np.tile(m, len(obs))
+        p = np.vstack([world(p, at) for at in obs])
         if mesh["tag"] == "明德广场 · 孔子石雕":
             queue(("stone", 0), p, t, m, lut)
             continue
-        variant = "winter" if winter else ("green" if "田田荷叶" in mesh["name"] else "both")
         glass = np.array([a["name"] == "廊顶夹胶清玻璃" for a in mats])[m]
         if np.any(glass):
             queue(("canopies", 0), p, t[glass], m[glass], lut)
@@ -205,6 +263,22 @@ def collect(season):
         layouts["cars"] = cars
     (PUB / (season + ".json")).write_text(json.dumps(forest, separators=(",", ":")))
     print(season, len(trees), len(batches), flush=True)
+
+
+def collect_meet():
+    crowd = []
+    for mesh, obs, p, t, m, _, _, mats in ceremony():
+        lut = palette(mats)
+        if mesh["name"].startswith("秋运会 · "):
+            queue(("crowd", mesh["id"]), p, t, m, lut)
+            crowd.append(
+                {"id": mesh["id"], "at": np.array(obs, dtype=float).reshape(-1, 12).round(5).tolist()}
+            )
+        else:
+            for at in obs:
+                queue(("ceremony", 0), world(p, at), t, m, lut)
+    (PUB / "crowd.json").write_text(json.dumps(crowd, separators=(",", ":")))
+    print("crowd", len(crowd), sum(len(x["at"]) for x in crowd))
 
 
 def flush():
@@ -254,4 +328,5 @@ def flush():
 if __name__ == "__main__":
     collect("green")
     collect("winter")
+    collect_meet()
     flush()

@@ -2,7 +2,7 @@
 // needed before the visitor can move. Subsequent cells stream from campus.ts.
 import { firstView } from './assets'
 declare const __OPENING_BYTES__: { walk: number; orbit: number }
-export const root = import.meta.env.BASE_URL + 'models/'
+export const root = import.meta.env.BASE_URL + 'models/v47/'
 export type Opening = Map<string, ArrayBuffer>
 
 export async function downloadOpening(

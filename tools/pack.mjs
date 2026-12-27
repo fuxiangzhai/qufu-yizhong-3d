@@ -4,7 +4,7 @@ import { MeshoptEncoder as encoder } from 'meshoptimizer/encoder'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { MeshoptSimplifier as simplifier } from 'meshoptimizer/simplifier'
 await simplifier.ready
-const work = '.checks/v29/geo'
+const work = '.checks/v47/geo'
 const batches = JSON.parse(readFileSync(work + '/batches.json'))
 await encoder.ready
 function pack(name, meshes) {
@@ -62,14 +62,15 @@ function pack(name, meshes) {
       buffer.byteOffset + n * 16,
       (buffer.length - n * 16) / 4,
     )
-    if (name === 'cars-far' || name === 'stone-far') {
+    if (name === 'cars-far' || name === 'stone-far' || name === 'crowd-far') {
       const stone = name === 'stone-far'
+      const crowd = name === 'crowd-far'
       ;[indices] = simplifier.simplify(
         indices,
         positions,
         3,
-        3 * (stone ? 13200 : 2200),
-        stone ? 0.003 : 0.025,
+        3 * (stone ? 13200 : crowd ? 320 : 2200),
+        stone ? 0.003 : crowd ? 0.045 : 0.025,
         ['Prune', 'Permissive'],
       )
     }
@@ -118,7 +119,7 @@ function pack(name, meshes) {
   const header = new Uint32Array([0x46546c67, 2, 28 + jsonLen + offset, jsonLen, 0x4e4f534a])
   const bin = new Uint32Array([offset, 0x004e4942])
   writeFileSync(
-    'public/models/' + name + '.glb',
+    'public/models/v47/' + name + '.glb',
     Buffer.concat([
       Buffer.from(header.buffer),
       json,
@@ -129,6 +130,7 @@ function pack(name, meshes) {
   )
   console.log(name, meshes.length, total, Math.round(offset / 1024))
 }
+batches['crowd-far'] = batches.crowd
 batches['cars-far'] = batches.cars
 batches['stone-far'] = batches.stone
 for (const [name, meshes] of Object.entries(batches)) pack(name, meshes)

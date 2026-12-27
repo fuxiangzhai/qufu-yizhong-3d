@@ -557,6 +557,8 @@ kbd {
   background: white;
   pointer-events: none;
 }
+#explore[data-mode='meet'] #joystick,
+#explore[data-mode='meet'] #reticle,
 #explore[data-mode='orbit'] #reticle,
 #explore[data-mode='orbit'] #joystick {
   display: none;
@@ -1085,4 +1087,56 @@ kbd {
 }
 #cancel-load:hover {
   background: #10202fbc;
+}
+
+#edition {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#edition b {
+  opacity: 0.6;
+  font-weight: 400;
+}
+#edition button {
+  color: #ffe1a4;
+  letter-spacing: inherit;
+  text-shadow: inherit;
+  padding: 8px 0;
+  margin-block: -8px;
+  gap: 4px;
+}
+#edition button:hover {
+  color: white;
+}
+#edition button svg {
+  width: 1em;
+  height: 1em;
+}
+#explore[data-mode='meet'] #route label::after {
+  display: none;
+}
+@media (max-width: 540px) {
+  #hud {
+    grid-template-columns: auto 1fr auto;
+  }
+  #hud .mode {
+    justify-self: center;
+  }
+  #hud .mode button {
+    padding-inline: 9px;
+  }
+  #hud .mode button svg {
+    display: none;
+  }
+}
+@media (max-width: 345px) {
+  #hud .mode button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  #hud .circle {
+    width: 32px;
+    height: 32px;
+  }
 }

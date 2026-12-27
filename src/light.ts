@@ -45,18 +45,29 @@ vec3 haze(vec3 c, float dist,vec3 dir){
 `
 const light = `
 uniform sampler2D sunMap;
+uniform sampler2D meetShadow;
+uniform float meeting;
 uniform sampler2D occlusion;
 
 vec2 mapUV(vec3 p){return (vec2(p.x,-p.z)+vec2(292.,50.))/640.;}
 // Compare depths before filtering to avoid dark seams where roofs meet walls.
-float lit(vec3 p,vec3 n) {
- vec2 st=mapUV(p+.12*n-p.y*sunDir);
+float shadowAt(sampler2D depthMap,vec2 st,float level) {
  if(min(st.x,st.y)<.001||max(st.x,st.y)>.999)return 1.;
- vec2 f=st*vec2(textureSize(sunMap,0))-.5;
+ vec2 f=st*vec2(textureSize(depthMap,0))-.5;
  ivec2 ij=ivec2(f); f=fract(f);
- vec4 h=vec4(texelFetch(sunMap,ij,0).r,texelFetch(sunMap,ij+ivec2(1,0),0).r,texelFetch(sunMap,ij+ivec2(0,1),0).r,texelFetch(sunMap,ij+ivec2(1),0).r);
- vec4 l=step(h*63.75,vec4(p.y+.33));
+ vec4 h=vec4(texelFetch(depthMap,ij,0).r,texelFetch(depthMap,ij+ivec2(1,0),0).r,texelFetch(depthMap,ij+ivec2(0,1),0).r,texelFetch(depthMap,ij+ivec2(1),0).r);
+ vec4 l=step(h*63.75,vec4(level));
  return mix(mix(l.x,l.y,f.x),mix(l.z,l.w,f.x),f.y);
+}
+float lit(vec3 p,vec3 n) {
+ if(meeting>.5) {
+   vec3 q=p+.07*n-p.y*sunDir;
+   vec2 st=(vec2(q.x,-q.z)-vec2(40.,240.))/256.;
+   if(min(st.x,st.y)>.001&&max(st.x,st.y)<.999)
+      return shadowAt(meetShadow,st,p.y+.19);
+   return shadowAt(sunMap,mapUV(p+.12*n-p.y*vec3(1.12/1.197,1.,.882/1.197)),p.y+.33);
+ }
+ return shadowAt(sunMap,mapUV(p+.12*n-p.y*sunDir),p.y+.33);
 }
 `
 const frag =
@@ -138,7 +149,10 @@ void main(){
      albedo+=vec3(.08,.026,-.031)*broad.g;
    }else {
       variation+=detail.b*.16+micro.r*.15;
-      if(albedo.g>albedo.r*1.23)albedo=mix(albedo,vec3(.435,.526,.401),.24);
+      if(albedo.g>albedo.r*1.23){
+         albedo=mix(albedo,vec3(.435,.526,.401),.24);
+         if(meeting>.5 && p.x>150. && p.z< -270.) albedo*=vec3(.48,.66,.81);
+      }
    }
  }else if(type==4 || type==5 || type==10) {
    if(type!=5){
@@ -147,9 +161,18 @@ void main(){
      direct=.18+.82*direct;
      variation+=.17*broad.b;
    }
+ }else if(type==11 || type==12) {
+   // Flame-finished granite and the paler carved balustrade.
+   albedo*=type==11 ? vec3(1.44,1.48,1.55) : vec3(1.29,1.31,1.34);
+   variation+=detail.b*.20+micro.r*.28;
+   shine=type==11 ? .04 : .09;
  }else if(type==6 || type==8)shine=type==6?.43:.085;
  vec3 ambient=mix(vec3(.416,.428,.436),vec3(.66,.721,.813),n.y*.5+.5);
  vec3 sunlight=mix(vec3(.57,.516,.435),vec3(.60,.51,.39),winter);
+ if(meeting>.5){
+   sunlight=vec3(.76,.64,.49);
+   ambient*=vec3(.84,.87,.92);
+ }
  vec3 color=albedo*(1.+variation)*(ambient+sunlight*nl*direct);
  if(type==1 || type==2){
    vec3 perturb=type==2?vec3(detail.x*.075+broad.y*.04,0.,detail.y*.047+micro.b*.04):vec3(broad.x,.6*broad.y,broad.z)*.019;
@@ -193,6 +216,8 @@ export function lighting(brick: number[][], grass: number[], holly: number[]) {
     masonry: { value: table },
     reflectMap: { value: null as T.Texture | null },
     occlusion: { value: null as T.Texture | null },
+    meeting: { value: 0 },
+    meetShadow: { value: null as T.Texture | null },
     sunMap: { value: null as T.Texture | null },
     atlas: { value: null as T.Texture | null },
   }

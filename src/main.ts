@@ -3,13 +3,13 @@ import type { Explorer, Mode } from './explorer'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const all = (s: string) => document.querySelectorAll<HTMLButtonElement>(s)
-const picture = (name: string) => import.meta.env.BASE_URL + 'art/' + name + '.webp'
+const picture = (name: string) => import.meta.env.BASE_URL + 'art/' + name + '.webp?v=47'
 const views = [
   ['front', '明德广场', '广场两侧的弧形教学楼和中央雕像'],
   ['hall', '弘毅楼', '教学楼前的荷塘与临水步道'],
   ['walk', '圣贤廊', '树荫下的木色长廊'],
   ['science', '东院', '球顶建筑、环廊与远处的田径场'],
-  ['track', '田径场', '红色跑道、蓝色看台和绿茵场'],
+  ['track', '田径场', '红色跑道、浅绿看台和绿茵场'],
   ['plaza', '南门俯瞰', '从南门上空俯瞰明德广场'],
 ]
 const pad = (n: number) => String(n).padStart(2, '0')

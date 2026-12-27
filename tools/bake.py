@@ -15,9 +15,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-TMP = Path(".checks/v29")
-PUB = Path("public/models")
-PUB.mkdir(exist_ok=True)
+TMP = Path(".checks/v47")
+PUB = Path("public/models/v47")
+PUB.mkdir(exist_ok=True, parents=True)
 lib = C.CDLL(str((TMP / "raster.so").resolve()))
 
 
@@ -30,20 +30,44 @@ def fl(*args):
     return [C.c_float(v) for v in args]
 
 
-def source(season):
+def raw(season, include=lambda name: True):
     root = TMP / season
     d = json.loads((root / "info.json").read_text())
     obs = collections.defaultdict(list)
     for obj in d["objects"]:
         obs[obj["id"]].append(np.array(obj["transform"], dtype=np.float32))
     for mesh in d["meshes"]:
+        if not include(mesh["name"]):
+            continue
         i = mesh["id"]
         with np.load(root / f"{i}.npz") as z:
             yield mesh, obs[i], z["p"], z["t"], z["m"], z["s"], z["c"], d["materials"]
 
 
+# The bridge study replaces these objects as a unit. Its deleted planter
+# and engraved glyph must also disappear from both seasons.
+BRIDGE = {
+    "扇形跌水、踏步与石栏",
+    "孔子像 · 基座与花钵",
+    "明德广场 · 桥面拼石、刻纹石栏与柱头",
+    "镜池石桥 · 桥面、嵌条、基座印文",
+}
+REPLACED = BRIDGE | {"台畔盆栽", "仁"}
+
+
+def source(season):
+    yield from raw(season, lambda name: name not in REPLACED)
+    yield from raw("plaza", BRIDGE.__contains__)
+
+
+def ceremony():
+    yield from raw(
+        "meet", lambda name: name.startswith(("秋运会 · ", "成列旗帜 · ", "朝向看台的东院墙面"))
+    )
+
+
 def is_tree(mesh):
-    return mesh["name"].startswith(("苗圃", "无叶季"))
+    return mesh["name"].startswith(("苗圃", "无叶季", "复叶 33"))
 
 
 def is_car(mesh):
@@ -75,6 +99,16 @@ def maps(season):
     winter = season == "winter"
     dim = 4096
     shadow = np.zeros((dim, dim), np.float32)
+    # Separate lower morning sun for the opening ceremony, at 10 px/m
+    # around the stadium. The normal tour never downloads this texture.
+    if not winter:
+        meet = np.zeros((2560, 2560), np.float32)
+
+        def morning(tri):
+            lib.project(
+                ptr(tri), len(tri), ptr(meet), 2560, 2560, *fl(40, 240, 10, 1.14 / 0.474, -0.356 / 0.474)
+            )
+
     overhead = np.zeros((2048, 2048), np.float32)
     reflect = np.zeros((1024, 1024, 4), np.uint8)
     depth = np.full((1024, 1024), -1, np.float32)
@@ -91,6 +125,8 @@ def maps(season):
                 k in mesh["name"]
                 for k in [
                     "中轴荷池桥",
+                    "明德广场 · 桥面",
+                    "镜池石桥",
                     "栏杆桥",
                     "扇形跌水",
                     "扇形台面",
@@ -110,6 +146,7 @@ def maps(season):
                             "栏板",
                             "栏杆",
                             "桥栏",
+                            "石栏",
                             "拉丝钢",
                             "护栏",
                             "护网",
@@ -125,13 +162,15 @@ def maps(season):
             kinds[rail[m]] = 4
             if "荷叶" in mesh["name"]:
                 kinds[:] = 3
-            if "北区落叶" in mesh["name"]:
+            if "北区落叶" in mesh["name"] or mesh["name"].startswith("地被 33"):
                 kinds[:] = 3
             if "廊亭" in mesh["group"]:
                 kinds[[mats[j]["name"].startswith("廊架") for j in m]] = 4
         else:
-            bark = np.array([i["name"].startswith("树皮") for i in mats])[m]
+            bark = np.array([i["name"].startswith(("树皮", "枝干 33")) for i in mats])[m]
         color = srgb(mats)[m].copy()
+        if mesh["name"].startswith("地被 33") and colors.size:
+            color[:] = colors[t[:, 0]]
         if tree and colors.size:
             color[~bark] = colors[t[~bark, 0]]
         for at in obs:
@@ -147,6 +186,8 @@ def maps(season):
             tri = np.ascontiguousarray(world(p, at)[t], np.float32)
             if not winter and not tree:
                 lib.walk(ptr(tri), ptr(kinds), len(t), ptr(ground), ptr(wall), w, h, *fl(-196, -32, 5))
+            if not winter and (not tree or (15 < at[0, 3] < 374 and 196 < at[1, 3] < 530)):
+                morning(tri)
             lib.terrain(ptr(tri), ptr(color), len(t), ptr(depth), ptr(reflect), 1024)
             lib.project(ptr(tri), len(t), ptr(shadow), dim, dim, *fl(-292, -50, dim / 640, sx, sy))
             lib.project(ptr(tri), len(t), ptr(overhead), 2048, 2048, *fl(-292, -50, 2048 / 640, 0, 0))
@@ -165,6 +206,10 @@ def maps(season):
     )
     ao.save(PUB / (season + "-ao.webp"), quality=84, method=6)
     if not winter:
+        for _, obs, p, t, *_ in ceremony():
+            for at in obs:
+                morning(np.ascontiguousarray(world(p, at)[t], np.float32))
+        as_image(np.rint(meet * 4)).save(PUB / "meet-sun.webp", lossless=True, method=5)
         blocked = ((wall & 1) > 0) | (((wall & 2) > 0) & ((wall & 4) == 0)) | (ground < -0.42)
         # Store an unsigned floor height in cm, reserve zero for obstacles.
         blocked = np.asarray(as_image(blocked * 255).filter(ImageFilter.MaxFilter(3))) > 0
@@ -189,7 +234,7 @@ def atlas(season):
     sheet = Image.new("RGBA", (cols * tile, rows * tile))
     listing = []
     for i, (mesh, obs, p, t, m, colors, mats) in enumerate(stock):
-        leaf = np.array([a["name"].startswith("树叶") for a in mats])[m]
+        leaf = np.array([a["name"].startswith(("树叶", "枝叶 33")) for a in mats])[m]
         color = srgb(mats)[m]
         if colors.size:
             color[leaf] = colors[t[leaf]].mean(1)

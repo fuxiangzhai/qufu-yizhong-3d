@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createCampus } from './campus'
 import { advance, eye, floorAt, places } from './stage.ts'
 
-export type Mode = 'walk' | 'orbit'
+export type Mode = 'walk' | 'orbit' | 'meet'
 export type Explorer = Awaited<ReturnType<typeof createExplorer>>
 
 export async function createExplorer(
@@ -64,6 +64,7 @@ export async function createExplorer(
   orbit.minDistance = 24
   orbit.maxDistance = 1490
 
+  let transition = 0
   let mode: Mode = 'walk'
   let active = false,
     paused = false,
@@ -137,8 +138,22 @@ export async function createExplorer(
     const w = host.clientWidth || 1,
       h = host.clientHeight || 1
     camera.aspect = w / h
-    camera.fov = mode === 'orbit' ? (w < h ? 67 : 50) : w < h ? 78 : 56
-    camera.near = mode === 'orbit' ? Math.min(2, Math.max(0.23, camera.position.y * 0.003)) : 0.21
+    const lens =
+      mode === 'meet' ? 22.99417 : mode === 'walk' && places[place][0] === '明德石桥' ? 15.125 : 0
+    camera.fov = lens
+      ? T.MathUtils.clamp(
+          2 * Math.atan(18 / lens / camera.aspect) * T.MathUtils.RAD2DEG,
+          38,
+          mode === 'meet' ? 70 : 88,
+        )
+      : mode === 'orbit'
+        ? w < h
+          ? 67
+          : 50
+        : w < h
+          ? 78
+          : 56
+    camera.near = mode !== 'walk' ? Math.min(2, Math.max(0.23, camera.position.y * 0.003)) : 0.21
     ideal = Math.min(
       devicePixelRatio,
       touch ? 1.55 : 1.65,
@@ -207,13 +222,35 @@ export async function createExplorer(
   }
   function switchTo(next: Mode) {
     clearInput()
+    const ticket = ++transition
     mode = next
+    season.hidden = next === 'meet'
+    if (next !== 'meet') campus.display(false)
+    else {
+      hint('正在布置秋运会方阵…')
+      campus
+        .prepareMeet()
+        .then(() => {
+          if (ticket !== transition || !active) return
+          campus.display(true)
+          hint(touch ? '秋运会开幕式 · 双指缩放，拖动旋转' : '秋运会开幕式 · 拖动旋转，滚轮缩放')
+        })
+        .catch(() => {
+          if (ticket !== transition || !active) return
+          switchTo('orbit')
+          hint('开幕式暂时无法载入，请重试')
+        })
+    }
     viewport.dataset.mode = next
     viewport.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.mode === next))
     })
-    orbit.enabled = mode === 'orbit'
-    if (orbit.enabled) {
+    orbit.enabled = mode !== 'walk'
+    if (mode === 'meet') {
+      camera.position.set(242.79092, 20.20318, -367.0429)
+      orbit.target.set(192.79587, 9.08769, -366.33924)
+      orbit.update()
+    } else if (orbit.enabled) {
       const tall = host.clientHeight > host.clientWidth
       camera.position.set(56, tall ? 744 : 477, tall ? 250 : 167)
       orbit.target.copy(focus)
@@ -230,7 +267,7 @@ export async function createExplorer(
     resize()
   }
   orbit.addEventListener('change', () => {
-    if (mode === 'orbit') {
+    if (mode !== 'walk') {
       camera.near = T.MathUtils.clamp(camera.position.y * 0.003, 0.21, 2)
       camera.updateProjectionMatrix()
       redraw()
@@ -330,10 +367,13 @@ export async function createExplorer(
 
   const destinations = document.querySelector<HTMLSelectElement>('#places')!
   places.forEach(([name], i) => destinations.add(new Option(name, String(i))))
+  destinations.add(new Option('秋运会开幕式', 'meet'))
   destinations.onchange = () => {
-    place = Number(destinations.value)
+    const target = destinations.value
     destinations.value = ''
     destinations.blur()
+    if (target === 'meet') return switchTo('meet')
+    place = Number(target)
     switchTo('walk')
     hint(places[place][0])
   }
@@ -345,8 +385,9 @@ export async function createExplorer(
     try {
       await campus.change(winter ? 'winter' : 'green')
       season.setAttribute('aria-pressed', String(winter))
+      season.setAttribute('aria-label', winter ? '切换有叶季' : '切换落叶季')
       season.querySelector('span')!.textContent = winter ? '落叶季' : '有叶季'
-      hint(winter ? '已切换到落叶季' : '已切换到有叶季')
+      if (!season.hidden) hint(winter ? '已切换到落叶季' : '已切换到有叶季')
     } catch {
       hint('季节资源暂时无法载入，请重试')
     } finally {
@@ -364,7 +405,7 @@ export async function createExplorer(
     },
     resume() {
       paused = false
-      orbit.enabled = mode === 'orbit'
+      orbit.enabled = mode !== 'walk'
       render()
     },
     show(next: Mode) {
@@ -376,6 +417,7 @@ export async function createExplorer(
       switchTo(next)
     },
     hide() {
+      ++transition
       campus.stop()
       active = false
       orbit.enabled = false

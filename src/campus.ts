@@ -166,9 +166,13 @@ function plant(data: Forest, material: T.Material) {
 function library(mat: T.Material, limit: number) {
   const group = new T.Group()
   const byId = new Map<number, T.InstancedMesh>()
-  function add(objects: T.Mesh[]) {
+  function add(objects: T.Mesh[], capacity?: Map<number, number>) {
     for (const node of objects) {
-      const instances = new T.InstancedMesh(node.geometry, mat, limit)
+      const instances = new T.InstancedMesh(
+        node.geometry,
+        mat,
+        capacity?.get(node.userData.stock) ?? limit,
+      )
       instances.frustumCulled = false
       instances.visible = false
       instances.count = 0
@@ -286,6 +290,8 @@ export async function createCampus(
     name,
     tier,
     variant,
+    // Window groups on the northern skyline stay readable across the track.
+    skyline: variant !== 'both' && tier === 1 && c < -500,
     box: new T.Box3(new T.Vector3(x, y, z), new T.Vector3(a, b, c)),
     wanted: false,
     loading: false,
@@ -340,15 +346,20 @@ export async function createCampus(
         })
     }
   }
+  const stand = new T.Box3(new T.Vector3(115, -1, -428), new T.Vector3(173, 25, -306))
   // Choose only nearby instances and maintain a bounded cache of detail cells.
   function nearby(cam: T.Vector3) {
     const cache = []
     const now = performance.now()
     for (const t of tiles) {
       const d = t.box.distanceToPoint(cam)
-      const range = t.tier === 1 ? (touch ? 70 : 78) : touch ? 34 : 47
-      t.wanted = (t.variant === 'both' || t.variant === season) && d < range + (t.wanted ? 9 : 0)
-      t.priority = d + (t.tier - 1) * 29
+      // Include the west stand's small lettering across the infield.
+      const stadium = ceremony.visible && t.box.intersectsBox(stand)
+      const range = t.skyline ? 425 : stadium ? 136 : t.tier === 1 ? (touch ? 70 : 78) : touch ? 34 : 47
+      t.wanted =
+        (t.variant === 'both' || t.variant === (ceremony.visible ? 'green' : season)) &&
+        d < range + (t.wanted ? 9 : 0)
+      t.priority = d + (t.tier - 1) * 29 - (stadium ? 90 : 0)
       if (t.wanted) t.last = now
       if (t.pieces) {
         for (const p of t.pieces)
@@ -364,6 +375,7 @@ export async function createCampus(
       t.pieces = null
     }
     stream()
+    if (ceremony.visible) positionCrowd(cam)
     const stoneDistance = cam.distanceTo(statueCenter)
     if (stoneDistance < 24)
       request('stone', ([mesh]) => {
@@ -412,23 +424,94 @@ export async function createCampus(
     last.set(Infinity, 0, 0)
     redraw()
   }
-  async function change(key: Season) {
-    const data = seasons[key] ?? (await landscape(key))
-    const fresh = !seasons[key]
-    if (current) scene.remove(current.cards)
-    season = key
-    current = seasons[key] = data
-    scene.add(data.cards)
+  // The ceremony is an independent, opt-in layer on the leafy scene.
+  // Keep the visitor's actual season so leaving the event restores it.
+  const ceremony = new T.Group()
+  const farCrowd = library(buildings, 0)
+  const closeCrowd = library(buildings, touch ? 48 : 180)
+  const people: Item[] = []
+  ceremony.add(farCrowd.group, closeCrowd.group)
+  ceremony.visible = false
+  scene.add(ceremony)
+  let preparation: Promise<void> | undefined
+  function prepareMeet() {
+    preparation ??= Promise.all([
+      json<Stock[]>('crowd'),
+      load('crowd-far'),
+      load('ceremony'),
+      texture('meet-sun.webp', true, true),
+    ])
+      .then(([stock, crowd, flags, sun]) => {
+        uniforms.meetShadow.value = sun
+        farCrowd.add(crowd, new Map(stock.map((row) => [row.id, row.at.length])))
+        for (const mesh of flags) {
+          mesh.material = buildings
+          ceremony.add(mesh)
+        }
+        for (const row of stock) {
+          for (const transform of row.at) {
+            const at = matrix(transform)
+            people.push({
+              id: row.id,
+              file: 'crowd',
+              offset: 0,
+              at,
+              center: new T.Vector3().setFromMatrixPosition(at),
+              range: 0,
+              d: 0,
+            })
+          }
+        }
+      })
+      .catch((error) => {
+        preparation = undefined
+        throw error
+      })
+    return preparation
+  }
 
+  function positionCrowd(cam: T.Vector3) {
+    const near = [],
+      far = []
+    const limit = touch ? 48 : 180
+    for (const item of people) {
+      item.d = item.center.distanceToSquared(cam)
+      if (item.d < 39 * 39) request('crowd', closeCrowd.add)
+      if (item.d < 36 * 36 && closeCrowd.has(item.id)) near.push(item)
+      else far.push(item)
+    }
+    if (near.length > limit) {
+      near.sort((a, b) => a.d - b.d)
+      far.push(...near.splice(limit))
+    }
+    farCrowd.use(far)
+    closeCrowd.use(near)
+  }
+  function display(meet: boolean) {
+    ceremony.visible = meet
+    uniforms.meeting.value = Number(meet)
+    const key = meet ? 'green' : season
+    if (current) scene.remove(current.cards)
+    const data = seasons[key]!
+    current = data
+    scene.add(data.cards)
     uniforms.atlas.value = data.atlas
     uniforms.reflectMap.value = data.reflection
     uniforms.occlusion.value = data.ao
     uniforms.winter.value = key === 'winter' ? 1 : 0
-    if (key === 'winter') uniforms.sunDir.value.set(0.91 / 0.9, 1, 1.42 / 0.9)
+    if (meet) uniforms.sunDir.value.set(1.14 / 0.474, 1, 0.356 / 0.474)
+    else if (key === 'winter') uniforms.sunDir.value.set(0.91 / 0.9, 1, 1.42 / 0.9)
     else uniforms.sunDir.value.set(1.12 / 1.197, 1, 0.882 / 1.197)
     uniforms.sunMap.value = current.sun
+    refresh()
+  }
+  async function change(key: Season) {
+    const fresh = !seasons[key]
+    const source = seasons[key] ?? (await landscape(key))
+    seasons[key] = source
+    season = key
+    display(ceremony.visible)
     if (fresh) {
-      const source = current
       texture(key + '-sun.webp', true, true)
         .then((map) => {
           source.sun.dispose()
@@ -439,7 +522,6 @@ export async function createCampus(
         })
         .catch(failed)
     }
-    refresh()
   }
   function update(camera: T.PerspectiveCamera) {
     const cam = camera.position
@@ -458,6 +540,8 @@ export async function createCampus(
     grid,
     update,
     change,
+    prepareMeet,
+    display,
     play,
     stop() {
       active = false
