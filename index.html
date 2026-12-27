@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#122638" />
+    <meta
+      name="description"
+      content="重返曲阜一中。看看明德广场、弘毅楼和田径场的三维重建，体验第一人称步行与空中俯瞰。"
+    />
+    <meta property="og:title" content="重返曲阜一中 · 3D 校园漫游" />
+    <meta property="og:description" content="那些走过无数次的路，终于可以再走一遍。" />
+    <meta property="og:image" content="https://fuxiangzhai.github.io/qufu-yizhong-3d/art/front.webp" />
+    <meta property="og:url" content="https://fuxiangzhai.github.io/qufu-yizhong-3d/" />
+    <title>重返曲阜一中 · 3D 校园漫游</title>
+    <link rel="icon" href="/qf.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/fonts/title.css" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="school" viewBox="0 0 48 44">
+        <path
+          d="M2 40h44M4 35h40M6 33V17l18-8 18 8v16M1 16 24 5l23 11M12 22v10m8-10v10m8-10v10m8-10v10M9 18h30"
+        />
+      </symbol>
+      <symbol id="left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7" /></symbol>
+      <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></symbol>
+      <symbol id="exit" viewBox="0 0 24 24"><path d="M19 12H4m7-7-7 7 7 7" /></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" /></symbol>
+      <symbol id="keys" viewBox="0 0 24 24">
+        <rect x="1.5" y="5" width="21" height="14" rx="2" />
+        <path d="M5 9h.4m3 0h.4m3 0h.4m3 0h.4m3 0h.4M5 12h.4m3 0h.4m3 0h.4m3 0h.4m3 0h.4M8 15h8" />
+      </symbol>
+      <symbol id="walk" viewBox="0 0 24 24">
+        <circle cx="13.5" cy="4" r="2" />
+        <path d="m7 22 3-5 1-5 1-4 1 .4 2.6 4.2 3.4 1M12 8 7.7 9.6 5 13.7m6-.4 4 3.5 1.8 5.2" />
+      </symbol>
+      <symbol id="sky" viewBox="0 0 24 24">
+        <path d="m2.5 10.4 19-8-8 19-2.3-8.6-8.7-2.4Z" />
+        <path d="m11.2 12.8 10-10" />
+      </symbol>
+      <symbol id="mainpin" viewBox="0 0 24 24">
+        <circle cx="12" cy="10" r="2.8" />
+        <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
+      </symbol>
+      <symbol id="zoom" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+      <symbol id="restore" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7" /></symbol>
+      <symbol id="github" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.59.1.8-.24.8-.55v-2.16c-3.29.73-3.98-1.42-3.98-1.42-.52-1.35-1.29-1.72-1.29-1.72-1.06-.72.08-.7.08-.7 1.17.09 1.8 1.2 1.8 1.2 1.04 1.81 2.76 1.3 3.42.99.11-.76.41-1.28.75-1.57-2.62-.3-5.36-1.32-5.36-5.81 0-1.29.45-2.34 1.2-3.16-.12-.3-.52-1.51.11-3.12 0 0 .99-.32 3.2 1.2a11.3 11.3 0 0 1 5.82 0c2.22-1.52 3.2-1.2 3.2-1.2.64 1.61.24 2.82.12 3.12.75.82 1.19 1.87 1.19 3.16 0 4.5-2.75 5.5-5.38 5.79.43.36.8 1.07.8 2.17v3.23c0 .31.22.66.81.54A11.6 11.6 0 0 0 12 .7Z"
+        />
+      </symbol>
+    </svg>
+
+    <main id="home">
+      <div id="backdrop">
+        <img
+          src="/art/front.webp"
+          srcset="/art/front-sm.webp 1112w, /art/front.webp 2220w"
+          sizes="(max-width: 650px) 1100px, 100vw"
+          fetchpriority="high"
+          alt="明德广场两侧的弧形教学楼和中央雕像，Blender 渲染"
+        />
+      </div>
+      <header>
+        <div class="brand">
+          <svg aria-hidden="true"><use href="#school" /></svg>
+          <div>曲阜一中<small>QUFU NO. 1 HIGH SCHOOL</small></div>
+        </div>
+        <nav>
+          <button data-guide>
+            <svg><use href="#keys" /></svg>漫游指南
+          </button>
+          <button id="about">关于项目</button>
+          <a
+            href="https://github.com/fuxiangzhai/qufu-yizhong-3d"
+            class="github"
+            target="_blank"
+            rel="noopener"
+            aria-label="在 GitHub 上查看项目"
+            ><svg><use href="#github" /></svg
+          ></a>
+        </nav>
+      </header>
+
+      <section id="welcome">
+        <div class="eyebrow"><i></i>山东 · 曲阜 <b>/</b> 春秋西路校区</div>
+        <h1>重返曲阜一中</h1>
+        <p>那些走过无数次的路，终于可以再走一遍。</p>
+        <div class="choices">
+          <button class="main-action" data-start="walk">
+            <svg><use href="#walk" /></svg>进入漫游<svg class="arrow"><use href="#arrow" /></svg>
+          </button>
+          <button class="second" data-start="orbit">
+            <svg><use href="#sky" /></svg>空中俯瞰
+          </button>
+        </div>
+        <div id="edition">漫游体验版 · 完整校园模型正在精修</div>
+      </section>
+
+      <footer>
+        <div class="scene-detail">
+          <div class="index">
+            <span id="number">01</span><span class="rail"><i></i></span><span>06</span>
+          </div>
+          <button id="expand" aria-label="查看当前渲染大图">
+            <span id="view-name" aria-live="polite">明德广场</span><svg><use href="#zoom" /></svg>
+          </button>
+        </div>
+        <div class="reel" aria-label="校园渲染图集">
+          <button class="circle" data-step="-1" aria-label="上一张">
+            <svg><use href="#left" /></svg>
+          </button>
+          <div id="thumbnails"></div>
+          <button class="circle" data-step="1" aria-label="下一张">
+            <svg><use href="#right" /></svg>
+          </button>
+        </div>
+      </footer>
+      <noscript>请启用 JavaScript 体验校园漫游。</noscript>
+    </main>
+
+    <dialog id="gallery" aria-label="校园渲染图集">
+      <button class="circle dismiss" aria-label="关闭图集">
+        <svg><use href="#close" /></svg>
+      </button>
+      <button class="circle" data-step="-1" aria-label="上一张大图">
+        <svg><use href="#left" /></svg>
+      </button>
+      <img alt="" />
+      <button class="circle" data-step="1" aria-label="下一张大图">
+        <svg><use href="#right" /></svg>
+      </button>
+      <p aria-live="polite"></p>
+    </dialog>
+
+    <section id="explore" aria-label="3D 漫游" hidden>
+      <div id="world"></div>
+      <div id="hud">
+        <button id="return">
+          <svg><use href="#exit" /></svg>首页
+        </button>
+        <div class="mode">
+          <button data-mode="walk" aria-label="步行">
+            <svg><use href="#walk" /></svg>步行</button
+          ><button data-mode="orbit" aria-label="俯瞰">
+            <svg><use href="#sky" /></svg>俯瞰
+          </button>
+        </div>
+        <div class="tools">
+          <button id="reset" class="circle" aria-label="回到初始视角" title="回到初始视角">
+            <svg><use href="#restore" /></svg>
+          </button>
+          <button class="circle" data-guide aria-label="漫游指南" title="漫游指南">
+            <svg><use href="#keys" /></svg>
+          </button>
+        </div>
+      </div>
+      <div id="reticle"></div>
+      <div class="tip" id="tip" role="status"></div>
+      <div id="joystick" aria-label="移动摇杆"><div></div></div>
+      <div id="watermark">曲阜一中 · 示意场景</div>
+    </section>
+
+    <dialog class="panel" id="info" aria-labelledby="info-title">
+      <button class="circle dismiss" aria-label="关闭">
+        <svg><use href="#close" /></svg>
+      </button>
+      <div class="overline">QUFU NO. 1 HIGH SCHOOL</div>
+      <h2 id="info-title">关于项目</h2>
+      <p>「重返曲阜一中」是一项个人创作，想把记忆中的春秋西路校区留在浏览器里。项目与校方无隶属关系。</p>
+      <p>首页的六张图来自用代码搭建的 Blender 场景，建筑细节与尺度有推测成分。</p>
+      <p id="about-stage">
+        目前可以在简化的广场体验步行与俯瞰。完整校园模型仍在精修，场景仅供体验操作。
+      </p>
+      <a href="https://github.com/fuxiangzhai/qufu-yizhong-3d" target="_blank" rel="noopener"
+        ><svg><use href="#github" /></svg> 在 GitHub 查看项目 <svg><use href="#arrow" /></svg
+      ></a>
+    </dialog>
+    <dialog class="panel" id="guide" aria-labelledby="guide-title">
+      <button class="circle dismiss" aria-label="关闭">
+        <svg><use href="#close" /></svg>
+      </button>
+      <div class="overline">CAMPUS WALK</div>
+      <h2 id="guide-title">漫游指南</h2>
+      <h3>电脑步行</h3>
+      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动，按住 <kbd>Shift</kbd> 快走。</p>
+      <p>点击场景后移动鼠标环顾，按 <kbd>Esc</kbd> 释放鼠标。也可以直接拖动视角。</p>
+      <h3>手机步行</h3>
+      <p>用左下角摇杆移动，滑动画面调整视角。</p>
+      <h3>空中俯瞰</h3>
+      <p>拖动旋转，滚轮或双指缩放。点击复位按钮可以随时回到初始视角。</p>
+      <button class="main-action dismiss">知道了</button>
+    </dialog>
+    <dialog class="panel" id="issue" aria-labelledby="issue-title">
+      <h2 id="issue-title">暂时无法进入漫游</h2>
+      <p></p>
+      <button class="main-action dismiss">返回首页</button>
+    </dialog>
+    <div id="loading" role="status" hidden><div>正在准备漫游场景…</div></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
