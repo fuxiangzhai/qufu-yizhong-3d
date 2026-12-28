@@ -3,7 +3,7 @@ import { statSync } from 'node:fs'
 import { firstView } from './src/assets.ts'
 
 function openingBytes(walk: boolean) {
-  return firstView(walk).reduce((total, name) => total + statSync('public/models/v47/' + name).size, 0)
+  return firstView(walk).reduce((total, name) => total + statSync('public/models/v68/' + name).size, 0)
 }
 
 export default defineConfig({

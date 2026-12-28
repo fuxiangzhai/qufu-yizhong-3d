@@ -3,14 +3,14 @@ import type { Explorer, Mode } from './explorer'
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const all = (s: string) => document.querySelectorAll<HTMLButtonElement>(s)
-const picture = (name: string) => import.meta.env.BASE_URL + 'art/' + name + '.webp?v=47'
+const picture = (name: string) => import.meta.env.BASE_URL + 'art/' + name + '.webp?v=68'
 const views = [
-  ['front', '明德广场', '广场两侧的弧形教学楼和中央雕像'],
-  ['hall', '弘毅楼', '教学楼前的荷塘与临水步道'],
-  ['walk', '圣贤廊', '树荫下的木色长廊'],
-  ['science', '东院', '球顶建筑、环廊与远处的田径场'],
-  ['track', '田径场', '红色跑道、浅绿看台和绿茵场'],
-  ['plaza', '南门俯瞰', '从南门上空俯瞰明德广场'],
+  ['front', '明德广场', '斜阳下的弧形教学楼、镜池与石像'],
+  ['gate', '南门日常', '从春秋西路望向南门的白色檐顶和玻璃门楼'],
+  ['plinth', '石桥与双翼', '沿石桥望向石像和弧形楼顶的“曲阜一中”四个大字'],
+  ['campus', '校园鸟瞰', '从南侧俯瞰东西操场、教学楼和北区公寓'],
+  ['avenue', '春秋西路', '夕阳下的校门、林荫路和过街天桥'],
+  ['terrace', '广场暮色', '入夜的明德广场，镜池两侧的路灯和教室窗灯亮起'],
 ]
 const pad = (n: number) => String(n).padStart(2, '0')
 const gallery = $<HTMLDialogElement>('#gallery')
@@ -40,7 +40,8 @@ function selectView(i: number) {
   img.id = 'hero-' + id
   img.alt = alt + '，Blender 渲染'
   img.style.opacity = '0'
-  img.srcset = picture(id + '-sm') + ' 1112w, ' + picture(id) + ' 2220w'
+  const width = id === 'gate' ? 1920 : 1440
+  img.srcset = `${picture(id + '-sm')} 1112w, ${picture(id)} ${width}w`
   img.sizes = '(max-width: 650px) 1100px, 100vw'
   img.src = picture(id)
   img

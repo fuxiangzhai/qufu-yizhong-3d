@@ -4,7 +4,7 @@ import { MeshoptEncoder as encoder } from 'meshoptimizer/encoder'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { MeshoptSimplifier as simplifier } from 'meshoptimizer/simplifier'
 await simplifier.ready
-const work = '.checks/v47/geo'
+const work = '.checks/v68/geo'
 const batches = JSON.parse(readFileSync(work + '/batches.json'))
 await encoder.ready
 function pack(name, meshes) {
@@ -62,6 +62,18 @@ function pack(name, meshes) {
       buffer.byteOffset + n * 16,
       (buffer.length - n * 16) / 4,
     )
+    // Preserve the outlines of the terrain, tiled court and sand pits
+    // while collapsing their almost coplanar Blender subdivisions.
+    if ((name === 'campus' || name.startsWith('b1_')) && indices.length > 15000) {
+      ;[indices] = simplifier.simplify(
+        indices,
+        positions,
+        3,
+        3 * Math.floor(indices.length / 12),
+        name === 'campus' ? 0.026 : 0.006,
+        ['ErrorAbsolute', 'Prune'],
+      )
+    }
     if (name === 'cars-far' || name === 'stone-far' || name === 'crowd-far') {
       const stone = name === 'stone-far'
       const crowd = name === 'crowd-far'
@@ -119,7 +131,7 @@ function pack(name, meshes) {
   const header = new Uint32Array([0x46546c67, 2, 28 + jsonLen + offset, jsonLen, 0x4e4f534a])
   const bin = new Uint32Array([offset, 0x004e4942])
   writeFileSync(
-    'public/models/v47/' + name + '.glb',
+    'public/models/v68/' + name + '.glb',
     Buffer.concat([
       Buffer.from(header.buffer),
       json,

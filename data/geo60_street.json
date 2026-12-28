@@ -1,0 +1,90 @@
+{
+  "source": "© OpenStreetMap contributors, ODbL 1.0",
+  "copyright": "https://www.openstreetmap.org/copyright",
+  "license": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "from_file": "geo60_osm.json",
+  "ways": [
+    1194221051,
+    343791092
+  ],
+  "method": "Mean of the two directional ways after linear interpolation at 5 m eastings. Least squares fitted to sampled median at x = -195 ... 390 m. This is a public map centreline check only.",
+  "y_eq_ax_plus_b": [
+    0.00577656,
+    -52.16735
+  ],
+  "bearing_deg": 89.669,
+  "heading_difference_from_east_deg": 0.331,
+  "rms_m": {
+    "v48": 5.69,
+    "v60b_60c": 1.634,
+    "v60d_fit": 0.052
+  },
+  "sample_every_50_m": [
+    [
+      -150,
+      -55.76,
+      -50.35,
+      -53.06
+    ],
+    [
+      -100,
+      -55.47,
+      -50.06,
+      -52.77
+    ],
+    [
+      -50,
+      -55.18,
+      -49.77,
+      -52.48
+    ],
+    [
+      0,
+      -54.89,
+      -49.48,
+      -52.19
+    ],
+    [
+      50,
+      -54.6,
+      -49.19,
+      -51.9
+    ],
+    [
+      100,
+      -54.32,
+      -48.71,
+      -51.51
+    ],
+    [
+      150,
+      -54.04,
+      -48.31,
+      -51.18
+    ],
+    [
+      200,
+      -53.75,
+      -48.19,
+      -50.97
+    ],
+    [
+      250,
+      -53.46,
+      -48.04,
+      -50.75
+    ],
+    [
+      300,
+      -53.18,
+      -47.77,
+      -50.48
+    ],
+    [
+      350,
+      -52.9,
+      -47.49,
+      -50.2
+    ]
+  ]
+}

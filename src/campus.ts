@@ -112,7 +112,7 @@ function plant(data: Forest, material: T.Material) {
     const w = high.map((v, j) => v - low[j])
     for (const at of stock.at) {
       const m = matrix(at)
-      const center = new T.Vector3(0, 0, 0).applyMatrix4(m)
+      const center = new T.Vector3(low[0] + w[0] / 2, low[2], -low[1] - w[1] / 2).applyMatrix4(m)
       const size = w[2] * at[10]
       const item = {
         id: stock.stock,
@@ -222,7 +222,7 @@ export async function createCampus(
       texture(key + '-reflect.webp', false, false, first),
       texture(key + '-low.webp', true, true, first),
     ])
-  const [manifest, grid, base, initial, [farStone], farCars, [roof], entrance] = await Promise.all([
+  const [manifest, grid, base, initial, [farStone], farCars, panes, entrance] = await Promise.all([
     json<Manifest>('campus', assets),
     imageResource('walk.png', assets, readGrid),
     load('campus', assets),
@@ -234,7 +234,7 @@ export async function createCampus(
   ])
   assets.clear()
   signal.throwIfAborted()
-  const { uniforms, sky, buildings, stone, leaves } = lighting(
+  const { uniforms, sky, buildings, stone, leaves, glass } = lighting(
     manifest.brick,
     manifest.winterGrass,
     manifest.winterHolly,
@@ -246,14 +246,11 @@ export async function createCampus(
   }
   farStone.material = stone
   farStone.geometry.computeVertexNormals()
-  roof.material = new T.MeshBasicMaterial({
-    color: 0xa6d3d7,
-    transparent: true,
-    opacity: 0.13,
-    depthWrite: false,
-    side: T.DoubleSide,
-  })
-  scene.add(farStone, roof)
+  for (const pane of panes) {
+    pane.material = glass
+    scene.add(pane)
+  }
+  scene.add(farStone)
   let season: Season = 'green'
   async function landscape(key: Season) {
     const [data, atlas, ao, reflection, sun] = key === 'green' ? initial : await landscapeFiles(key)
@@ -262,7 +259,7 @@ export async function createCampus(
   type SeasonData = Awaited<ReturnType<typeof landscape>>
   const seasons: Partial<Record<Season, SeasonData>> = {}
   let current: SeasonData
-  const maxTrees = touch ? 12 : 26
+  const maxTrees = touch ? 9 : 19
   const cars = manifest.cars.flatMap((stock) =>
     stock.at.map((transform) => {
       const at = matrix(transform)
@@ -293,8 +290,6 @@ export async function createCampus(
     name,
     tier,
     variant,
-    // Window groups on the northern skyline stay readable across the track.
-    skyline: variant !== 'both' && tier === 1 && c < -500,
     box: new T.Box3(new T.Vector3(x, y, z), new T.Vector3(a, b, c)),
     wanted: false,
     loading: false,
@@ -358,7 +353,7 @@ export async function createCampus(
       const d = t.box.distanceToPoint(cam)
       // Include the west stand's small lettering across the infield.
       const stadium = ceremony.visible && t.box.intersectsBox(stand)
-      const range = t.skyline ? 425 : stadium ? 136 : t.tier === 1 ? (touch ? 70 : 78) : touch ? 34 : 47
+      const range = stadium ? 136 : t.tier === 1 ? (touch ? 52 : 65) : touch ? 18 : 26
       t.wanted =
         (t.variant === 'both' || t.variant === (ceremony.visible ? 'green' : season)) &&
         d < range + (t.wanted ? 9 : 0)
@@ -370,7 +365,7 @@ export async function createCampus(
         if (!t.wanted) cache.push(t)
       }
     }
-    for (const t of cache.sort((a, b) => b.last - a.last).slice(touch ? 5 : 16)) {
+    for (const t of cache.sort((a, b) => b.last - a.last).slice(touch ? 7 : 18)) {
       for (const mesh of t.pieces!) {
         scene.remove(mesh)
         mesh.geometry.dispose()
@@ -514,8 +509,8 @@ export async function createCampus(
     uniforms.occlusion.value = data.ao
     uniforms.winter.value = key === 'winter' ? 1 : 0
     if (morning) uniforms.sunDir.value.set(1.14 / 0.474, 1, 0.356 / 0.474)
-    else if (key === 'winter') uniforms.sunDir.value.set(0.91 / 0.9, 1, 1.42 / 0.9)
-    else uniforms.sunDir.value.set(1.12 / 1.197, 1, 0.882 / 1.197)
+    else if (key === 'winter') uniforms.sunDir.value.set(0.817 / 0.829, 1, 1.29 / 0.829)
+    else uniforms.sunDir.value.set(-0.72964859 / 0.6213402, 1, 0.285568267 / 0.6213402)
     uniforms.sunMap.value = current.sun
     if (active && !meet && !highRes.has(data)) {
       highRes.add(data)

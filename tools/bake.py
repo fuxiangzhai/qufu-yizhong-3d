@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-TMP = Path(".checks/v47")
-PUB = Path("public/models/v47")
+TMP = Path(".checks/v68")
+PUB = Path("public/models/v68")
 PUB.mkdir(exist_ok=True, parents=True)
 lib = C.CDLL(str((TMP / "raster.so").resolve()))
 
@@ -44,20 +44,29 @@ def raw(season, include=lambda name: True):
             yield mesh, obs[i], z["p"], z["t"], z["m"], z["s"], z["c"], d["materials"]
 
 
-# The bridge study replaces these objects as a unit. Its deleted planter
-# and engraved glyph must also disappear from both seasons.
-BRIDGE = {
-    "扇形跌水、踏步与石栏",
-    "孔子像 · 基座与花钵",
-    "明德广场 · 桥面拼石、刻纹石栏与柱头",
-    "镜池石桥 · 桥面、嵌条、基座印文",
-}
-REPLACED = BRIDGE | {"台畔盆栽", "仁"}
+# V68 contains the entire plaza. Only use the old winter scene as a
+# nursery for leafless substitutes, preserving the current tree transforms.
+LEAVES = ("树叶", "枝叶 33", "林木66 · 冠层", "东侧65 · 叶", "门前68 · 三棱针簇", "柳岸 · 西南枝")
 
 
 def source(season):
-    yield from raw(season, lambda name: name not in REPLACED)
-    yield from raw("plaza", BRIDGE.__contains__)
+    if season == "green":
+        yield from raw("green")
+        return
+    bare = list(raw("winter", lambda n: n.startswith("无叶季 · 枝干 ")))
+    for row in bare:
+        row[0]["id"] += 3000
+        row[1].clear()
+    for row in raw("green"):
+        mesh, obs = row[:2]
+        name = mesh["name"]
+        if name.startswith("荷丛") or (is_tree(mesh) and name.startswith("柳岸 · ")):
+            continue
+        if is_tree(mesh) and mesh["max"][2] < 2 and not any(k in name for k in ("灌木", "雪松", "常绿")):
+            bare[mesh["id"] % len(bare)][1].extend(obs)
+        else:
+            yield row
+    yield from (row for row in bare if row[1])
 
 
 def ceremony():
@@ -67,11 +76,13 @@ def ceremony():
 
 
 def is_tree(mesh):
-    return mesh["name"].startswith(("苗圃", "无叶季", "复叶 33"))
+    return mesh.get("paint") in ("Chlorophyll", "Chlorophyll65", "蕴绿度") or mesh["name"].startswith(
+        ("无叶季", "南馆66 · 修枝球冠")
+    )
 
 
 def is_car(mesh):
-    return "共享车身" in mesh["name"]
+    return any(k in mesh["name"] for k in ("共享车身", "分轴车壳", "通勤 · 整轴双轮"))
 
 
 def world(p, at):
@@ -115,13 +126,28 @@ def maps(season):
     w, h = 2440, 2890
     ground = np.full((h, w), -0.5, np.float32)
     wall = np.zeros((h, w), np.uint8)
-    sx, sy = (0.91 / 0.9, -1.42 / 0.9) if winter else (1.12 / 1.197, -0.882 / 1.197)
+    sx, sy = (
+        (0.817 / 0.829, -1.29 / 0.829) if winter else (-0.72964859 / 0.6213402, -0.285568267 / 0.6213402)
+    )
     for mesh, obs, p, t, m, s, colors, mats in source(season):
         tree = is_tree(mesh)
         vehicle = is_car(mesh)
         if not tree:
-            water = np.array([i["name"] in ["镜池", "子在川 · 柳荫水色"] for i in mats])
-            steps = any(
+            water = np.array(
+                [i["name"] in ["镜池", "子在川 · 柳荫水色", "子在川 · 水体折射与风浪"] for i in mats]
+            )
+            # V68 split the south approach and sloped stone deck into
+            # separate meshes. Keep railing, lamp and post meshes solid.
+            steps = mesh["name"].startswith(
+                (
+                    "南阶 · 地台",
+                    "南阶 · 交错铺贴",
+                    "南阶 · 三踏面",
+                    "石桥 · 砌体",
+                    "石桥 · 顺坡",
+                    "绿栏桥 ",
+                )
+            ) or any(
                 k in mesh["name"]
                 for k in [
                     "中轴荷池桥",
@@ -160,14 +186,19 @@ def maps(season):
             )
             kinds = np.where(water[m], 1, 2 if steps else 0).astype(np.uint8)
             kinds[rail[m]] = 4
-            if "荷叶" in mesh["name"]:
+            if mesh["name"].startswith("学而厅 · 紫褐石阶"):
+                # Only horizontal slabs count. Keep the landing and all 31
+                # steps, ignoring the vertical risers and side parapets.
+                kinds[:] = 3
+                kinds[np.array([i["name"].startswith("学而厅 · 紫棕花岗岩") for i in mats])[m]] = 5
+            if "荷叶" in mesh["name"] or mesh["name"].startswith(("荷丛", "林下66 · 沟边禾草")):
                 kinds[:] = 3
             if "北区落叶" in mesh["name"] or mesh["name"].startswith("地被 33"):
                 kinds[:] = 3
             if "廊亭" in mesh["group"]:
                 kinds[[mats[j]["name"].startswith("廊架") for j in m]] = 4
         else:
-            bark = np.array([i["name"].startswith(("树皮", "枝干 33")) for i in mats])[m]
+            bark = ~np.array([i["name"].startswith(LEAVES) for i in mats])[m]
         color = srgb(mats)[m].copy()
         if mesh["name"].startswith("地被 33") and colors.size:
             color[:] = colors[t[:, 0]]
@@ -178,13 +209,18 @@ def maps(season):
                 continue
             if tree:
                 x, y, _z = at[:, 3]
-                if not winter and -192 < x < 294 and -28 < y < 550 and "灌木" not in mesh["name"]:
+                if (
+                    -192 < x < 294
+                    and -28 < y < 550
+                    and "灌木" not in mesh["name"]
+                    and mesh["min"][2] < 0.3
+                ):
                     r = max(at[2, 2] * 0.014, 0.11)
                     xx, yy = round((x + 196) * 5), round((y + 32) * 5)
                     n = round(r * 5)
                     wall[yy - n : yy + n + 1, xx - n : xx + n + 1] |= 1
             tri = np.ascontiguousarray(world(p, at)[t], np.float32)
-            if not winter and not tree:
+            if not tree:
                 lib.walk(ptr(tri), ptr(kinds), len(t), ptr(ground), ptr(wall), w, h, *fl(-196, -32, 5))
             if not winter and (not tree or (15 < at[0, 3] < 374 and 196 < at[1, 3] < 530)):
                 morning(tri)
@@ -210,15 +246,24 @@ def maps(season):
             for at in obs:
                 morning(np.ascontiguousarray(world(p, at)[t], np.float32))
         as_image(np.rint(meet * 4)).save(PUB / "meet-sun.webp", lossless=True, method=5)
-        blocked = ((wall & 1) > 0) | (((wall & 2) > 0) & ((wall & 4) == 0)) | (ground < -0.42)
-        # Store an unsigned floor height in cm, reserve zero for obstacles.
-        blocked = np.asarray(as_image(blocked * 255).filter(ImageFilter.MaxFilter(3))) > 0
-        nav = np.where(blocked, 0, np.clip(32 + np.rint(ground * 100), 1, 254)).astype(np.uint8)
-        Image.fromarray(nav).save(PUB / "walk.png", optimize=True)
-        Image.fromarray(nav).transpose(Image.Transpose.FLIP_TOP_BOTTOM).resize((976, 1156)).point(
-            lambda v: min(255, v * 4)
-        ).save(TMP / "map.png")
-        print("Walkable surface", round((nav > 0).mean() * 100, 2), "%")
+    if winter:
+        return
+    # Treads within the usable width override the old ground-level shell.
+    deck = (wall & 8) != 0
+    wall[deck] = 0
+    blocked = ((wall & 1) > 0) | (((wall & 2) > 0) & ((wall & 4) == 0)) | (ground < -0.42)
+    blocked = np.asarray(as_image(blocked * 255).filter(ImageFilter.MaxFilter(3))) > 0
+    # Centimetres to 1.28 m, then 4 cm increments up to the elevated entrance.
+    height = np.where(ground <= 1.28, 32 + np.rint(ground * 100), 160 + np.rint((ground - 1.28) * 25))
+    nav = np.where(blocked, 0, np.clip(height, 1, 254)).astype(np.uint8)
+    Image.fromarray(nav).save(TMP / "raw.png")
+    assert nav[224, 980], "Choose a valid start cell"
+    lib.reachable(ptr(nav), w, h, 224 * w + 980)
+    Image.fromarray(nav).save(PUB / "walk.png", optimize=True)
+    Image.fromarray(nav).transpose(Image.Transpose.FLIP_TOP_BOTTOM).resize((976, 1156)).point(
+        lambda v: min(255, v * 4)
+    ).save(TMP / (season + "-map.png"))
+    print(season, "Walkable surface", round((nav > 0).mean() * 100, 2), "%", flush=True)
 
 
 def atlas(season):
@@ -228,20 +273,20 @@ def atlas(season):
             stock.append((mesh, obs, p, t, m, colors, mats))
     # Two perpendicular elevations and a top view per tree. Use the real
     # Chlorophyll attribute and identical local bounds to the detailed crown.
-    tile = 192
-    cols = 12
+    tile = 144
+    cols = 21
     rows = math.ceil(len(stock) * 3 / cols)
     sheet = Image.new("RGBA", (cols * tile, rows * tile))
     listing = []
     for i, (mesh, obs, p, t, m, colors, mats) in enumerate(stock):
-        leaf = np.array([a["name"].startswith(("树叶", "枝叶 33")) for a in mats])[m]
+        leaf = np.array([a["name"].startswith(LEAVES) for a in mats])[m]
         color = srgb(mats)[m]
         if colors.size:
             color[leaf] = colors[t[leaf]].mean(1)
         tri = p[t]
         center = tri.mean(1)
         norm = normal(tri)
-        tilt = np.clip((center[:, 2] - 0.23) * 0.4, -0.2, 0.38)
+        tilt = np.clip((center[:, 2] / max(1, p[:, 2].max()) - 0.23) * 0.4, -0.2, 0.38)
         brightness = 0.76 + tilt + 0.18 * np.abs(norm @ np.array([0.5, -0.4, 0.65], np.float32))
         color = np.clip(color * brightness[:, None], 0, 255).astype(np.uint8)
         if "无叶" in mesh["name"]:

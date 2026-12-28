@@ -40,15 +40,33 @@ def extract(out):
                 "glass": any(n.type == "FRESNEL" for n in nodes),
             }
         )
+    # Freeze the V68 daily entrance without rendering or saving its timeline.
+    scene = bpy.context.scene
+    if out.name == "green":
+        scene.frame_set(98)
+
+    visible = set()
+
+    def include(layer):
+        if layer.exclude or layer.collection.hide_render:
+            return
+        visible.update(layer.collection.objects)
+        for child in layer.children:
+            include(child)
+
+    include(bpy.context.view_layer.layer_collection)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
     index = {}
     instances = []
     for o in bpy.context.scene.objects:
-        if o.type != "MESH" or o.hide_render:
+        if o.type != "MESH" or o.hide_render or o not in visible or not o.visible_camera:
             continue
         orig = o.data
         col = o.users_collection[0].name
         if orig not in index:
-            me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data if o.modifiers else orig
+            me = o.evaluated_get(depsgraph).data if o.modifiers or orig.shape_keys else orig
+            if not me.polygons:
+                continue
             me.calc_loop_triangles()
             points = array(me.vertices, "co", 3, "<f4")
             triangles = array(me.loop_triangles, "vertices", 3, "<i4")
@@ -57,7 +75,17 @@ def extract(out):
             lut = np.array([mat_idx.get(m, 0) for m in orig.materials] or [0], dtype=np.uint16)
             faces = lut[ix]
             smooth = array(me.polygons, "use_smooth", 1, bool)[ids]
+            foliage = next(
+                (
+                    x
+                    for x in me.color_attributes
+                    if x.name in ("Chlorophyll", "Chlorophyll65", "Blade", "leaf", "蕴绿度")
+                    and x.domain == "POINT"
+                ),
+                None,
+            )
             meta = {
+                "paint": foliage.name if foliage else "",
                 "id": len(index),
                 "name": orig.name,
                 "tag": o.name,
@@ -71,7 +99,6 @@ def extract(out):
                 "max": points.max(0).tolist(),
             }
             index[orig] = meta
-            foliage = orig.color_attributes.get("Chlorophyll") or orig.color_attributes.get("Blade")
             rgb = np.empty((0, 3), dtype=np.uint8)
             if foliage:
                 colors = array(foliage.data, "color", 4, "<f4")
@@ -87,7 +114,13 @@ def extract(out):
                 "transform": [list(row) for row in o.matrix_world][:3],
             }
         )
-    info = {"meshes": list(index.values()), "materials": mats, "objects": instances}
+    sun = next(o for o in scene.objects if o.type == "LIGHT" and o.data.type == "SUN")
+    info = {
+        "sun": list(sun.matrix_world.col[2])[:3],
+        "meshes": list(index.values()),
+        "materials": mats,
+        "objects": instances,
+    }
     (out / "info.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf8")
     print(
         "Meshes",

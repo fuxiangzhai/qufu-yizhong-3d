@@ -4,7 +4,7 @@ import collections
 import json
 
 import numpy as np
-from bake import PUB, TMP, ceremony, is_car, is_tree, source, srgb, world
+from bake import LEAVES, PUB, TMP, ceremony, is_car, is_tree, source, srgb, world
 
 DIR = TMP / "geo"
 DIR.mkdir(exist_ok=True)
@@ -12,11 +12,52 @@ batches = collections.defaultdict(list)
 layouts = {}
 tiles = []
 brick = []
-species = {}
 
 
 def code(material):
     name = material["name"]
+    if name.startswith(LEAVES + ("南馆66 · 夏叶", "荷池 · 蜡质表皮")):
+        return 4
+    if name.startswith(("门前68 · 雪松裂皮", "林木66 · 次生枝", "树干 · 纵裂")):
+        return 5
+    if any(
+        term in name
+        for term in (
+            "青边浮法",
+            "薄片实反射玻璃",
+            "实玻璃",
+            "浮法玻璃",
+            "透光玻璃",
+            "夹层清玻璃",
+            "门厅玻璃",
+            "室外浅绿玻璃",
+            "展柜玻璃",
+            "夹胶玻璃",
+        )
+    ):
+        return 20
+    if name.startswith("子在川 · 水体折射"):
+        return 2
+    if name.startswith("西场48 · "):
+        if "草" in name:
+            return 13
+        if "直道" in name or "缓冲区" in name:
+            return 14
+        return 15
+    if name.startswith("北区48 · 蓝色集热面"):
+        return 16
+    if name in ("生活区 · 旧路面", "旧水泥路", "沥青", "西场路 · 磨耗沥青", "东院 · 旧露台", "内环石材"):
+        return 17
+    if "篮球场硅胶" in name or "篮球场标记" in name:
+        return 18
+    if name.startswith("学而厅 · 紫棕花岗岩"):
+        return 19
+    if name.startswith(("西场路 · 剥鳞", "冬 · 剥鳞")):
+        return 5
+    if name.startswith(("东院 · 花瓣", "东院 · 新梢")):
+        return 4
+    if name in ("篮球场 · 钢化背板", "学而厅 · 灰绿低透夹胶门", "学而厅 · 透光雨篷"):
+        return 1
     if material["brick"]:
         if material["brick"] not in brick:
             brick.append(material["brick"])
@@ -95,21 +136,27 @@ def tree_lod(p, t, m, lut):
     count = leaf.sum()
     if count < 5000:
         return t, m
-    group = 4 if len(np.unique(t[leaf][:4])) == 6 else 2
-    assert count % group == 0
-    stride = max(2, round(count / 12500))
-    sampled = t[leaf].reshape(-1, group * 3)[::stride]
-    if stride > 1:
-        coords = p[sampled]
-        center = coords.mean(1, keepdims=True)
-        p[sampled] = center + (coords - center) * (stride**0.43)
-    return (
-        np.vstack((t[~leaf], sampled.reshape(-1, 3))),
-        np.r_[m[~leaf], m[leaf].reshape(-1, group)[::stride].ravel()],
-    )
+    # A leaf can be a fan, strip or single triangle. Detect connected
+    # index ranges instead of assuming a fixed number of triangles.
+    ends = np.zeros(len(p), np.int32)
+    tl = t[leaf]
+    np.maximum.at(ends, tl.min(1), tl.max(1))
+    start = np.r_[0, np.nonzero(np.maximum.accumulate(ends)[:-1] <= np.arange(len(p) - 1))[0] + 1]
+    group = np.searchsorted(start, tl[:, 0], side="right") - 1
+    _, index = np.unique(group, return_inverse=True)
+    stride = max(2, round(count / (44000 if count > 350000 else 13500)))
+    pick = index.ravel() % stride == 0
+    sampled = tl[pick]
+    low = np.minimum.reduceat(p, start, axis=0)
+    high = np.maximum.reduceat(p, start, axis=0)
+    centers = (low[group[pick]] + high[group[pick]]) * 0.5
+    p[sampled] = centers[:, None] + (p[sampled] - centers[:, None]) * min(stride**0.43, 3.1)
+    return np.vstack((t[~leaf], sampled)), np.r_[m[~leaf], m[leaf][pick]]
 
 
-def split(p, t, m, lut, variant, tag):
+def split(p, t, m, lut, variant, tag, colors=None):
+    if not len(t):
+        return
     # Contiguous vertex ranges that cannot share any triangle are safe to
     # split. Never cut through a wall, a pane, a window frame or a glyph.
     ends = np.zeros(len(p), np.int32)
@@ -121,11 +168,19 @@ def split(p, t, m, lut, variant, tag):
     dim = np.sort(hi - lo, axis=1)
     length = dim[:, 2]
     span = dim[:, 1] + length * 0.055
-    tier = np.where((span > 0.85) | (length >= 7), 0, np.where((span > 0.17) | (length >= 1.48), 1, 2))
+    tier = np.where((span > 1.90) | (length >= 11), 0, np.where((span > 0.26) | (length >= 1.60), 1, 2))
+    # Dense assemblies such as pipe fittings and dressing around the
+    # stadium should load near the building instead of at startup.
+    if tag.startswith(
+        ("北棚66 · 箍带", "东场高跳66", "见贤厅65 · 墙边", "东场65 · 受力绢面", "东场65 · 缎绒台布")
+    ):
+        tier[:] = 1
+    if tag.startswith(("收餐 · 圆凳", "见贤厅65 · 回收托盘", "错缝砌石", "课间 · 桌面")):
+        tier[:] = 2
     if tag.startswith("题字"):
         tier[:] = 1
     if variant != "both":
-        tier[:] = 1
+        tier[:] = 2
     # Merge remote surroundings into a low-priority backdrop.
     exterior = (mid[:, 0] < -220) | (mid[:, 0] > 322) | (mid[:, 1] < -70) | (mid[:, 1] > 550)
     tier[exterior & (tier == 2)] = 1
@@ -148,6 +203,7 @@ def split(p, t, m, lut, variant, tag):
             t[sel],
             m[sel],
             lut,
+            colors,
         )
 
 
@@ -155,7 +211,19 @@ def palette(mats):
     lut = np.column_stack((srgb(mats), np.array([code(a) for a in mats], np.uint8)))
     # Blender applies a linear multiplier to a shared base color. The four
     # stone finishes therefore have identical diffuse swatches on export.
+    # The west track paint is mixed with the underlying rubber in the
+    # Blender node graph, so the plain viewport color misses its wear.
+    track_colors = {
+        "磨蚀的内外实线": [182, 153, 139],
+        "红胶透底的分道漆": [163, 126, 113],
+        "西直道旧标记": [141, 91, 83],
+        "黄色短标": [186, 125, 48],
+        "黄绿色人造草包边": [88, 133, 43],
+    }
     for j, material in enumerate(mats):
+        name = material["name"]
+        if name.startswith("西场48 · ") and name.split(" · ")[1] in track_colors:
+            lut[j, :3] = track_colors[name.split(" · ")[1]]
         if material["name"].startswith("桥面 · 烧面板 "):
             factor = (0.883, 0.916, 1.062, 1.123)[int(material["name"].split()[-1])]
             lut[j, :3] = np.rint((lut[j, :3] + 14.025) * factor ** (1 / 2.4) - 14.025)
@@ -172,62 +240,25 @@ def collect(season):
             last_mats = mats
             lut = palette(mats)
         tree, car = is_tree(mesh), is_car(mesh)
+        if season == "winter" and not tree:
+            continue
         if tree or car:
-            if car and season != "green":
-                continue
-            # Both scenes use the same car placement. Store column basis in
-            # Blender coordinates for compact identical instance transforms.
-            desc = trees[mesh["id"]] if tree else {"id": mesh["id"]}
+            key = mesh["id"]
+            desc = trees[key] if tree else {"id": key}
             if car:
                 cars.append(desc)
             desc["at"] = np.array(obs, dtype=float).reshape(-1, 12).round(5).tolist()
             if tree:
-                name = mesh["name"]
-                label = next(
-                    (
-                        tag
-                        for label, tag in [
-                            ("灌木", "shrub"),
-                            ("垂柳", "willow"),
-                            ("雪松", "pine"),
-                            ("阔叶", "broad"),
-                            ("近路", "avenue"),
-                            ("林冠", "canopy"),
-                        ]
-                        if label in name
-                    ),
-                    "bare",
-                )
-                if label == "bare":
-                    label += "-" + str(mesh["id"] // 10)
-                if name.startswith("复叶 33"):
-                    label += "-dense"
-                key = species.setdefault(name, len(species))
-                desc.update(file="tree-" + label, stock=key)
-                if ("tree-" + label, key) in batches:
-                    continue
-                t, m = tree_lod(p, t, m, lut)
-                queue(("tree-" + label, key), p, t, m, lut, colors)
+                label = "tree-" + str(key // 6)
+                desc.update(file=label, stock=key)
+                if (label, key) not in batches:
+                    t, m = tree_lod(p, t, m, lut)
+                    queue((label, key), p, t, m, lut, colors)
             else:
-                queue(("cars", mesh["id"]), p, t, m, lut, colors)
+                queue(("cars", key), p, t, m, lut, colors)
             continue
         name = mesh["name"]
-        seasonal = (
-            mesh["group"].startswith("冬季｜")
-            or "北区落叶" in name
-            or "田田荷叶" in name
-            or name.startswith(
-                (
-                    "地被 33",
-                    "西场路 · 树穴土面和路缘枯叶",
-                    "公寓 4 · 防水层、检修盖及集热支座",
-                    "北侧住宅 · 分层檐口和窗组",
-                )
-            )
-        )
-        if season == "winter" and not seasonal:
-            continue
-        variant = season if seasonal else "both"
+        variant = "green" if name.startswith("荷丛") else "both"
         if name.startswith("地被 33"):
             # Preserve the per-vertex Blade paint. Each blade is one five-face
             # strip. Keep whole blades, cull them in small groups by distance.
@@ -255,10 +286,18 @@ def collect(season):
             queue(("stone", 0), p, t, m, lut)
             continue
         glass = np.array([a["name"] == "廊顶夹胶清玻璃" for a in mats])[m]
+        panes = lut[m, 3] == 20
+        if np.any(panes):
+            zone = np.floor(p[t[panes, 0], :2] / 60).astype(int)
+            districts = zone[:, 0] * 100 + zone[:, 1]
+            for j in np.unique(districts):
+                select = districts == j
+                queue(("canopies", int(j) + 10000), p, t[panes][select], m[panes][select], lut)
+            t, m, glass = t[~panes], m[~panes], glass[~panes]
         if np.any(glass):
             queue(("canopies", 0), p, t[glass], m[glass], lut)
             t, m = t[~glass], m[~glass]
-        split(p, t, m, lut, variant, mesh["tag"])
+        split(p, t, m, lut, variant, mesh["tag"], colors)
     if cars:
         layouts["cars"] = cars
     (PUB / (season + ".json")).write_text(json.dumps(forest, separators=(",", ":")))
@@ -283,6 +322,10 @@ def collect_meet():
 
 def flush():
     files = collections.defaultdict(list)
+    density = collections.Counter()
+    for key, parts in batches.items():
+        if len(key) == 5:
+            density[key[:4]] += sum(len(a[2]) // 3 for a in parts)
     for i, (key, parts) in enumerate(batches.items()):
         pts = np.concatenate([a[0] for a in parts])
         col = np.concatenate([a[1] for a in parts])
@@ -293,6 +336,11 @@ def flush():
         if len(key) == 5:
             variant, tier, x, y, _ = key
             name = "campus" if tier == 0 else f"{variant[0]}{tier}_{x}_{y}"
+            if tier == 1 and density[key[:4]] > 360000 and (x, y) != (0, 0):
+                # Subdivide densely furnished academic blocks and dormitories.
+                name += "_" + str((key[4] // 24 // 2) * 12 + key[4] % 24 // 2)
+            if tier == 2 and density[key[:4]] > 240000:
+                name += "_" + str(key[4])
             if tier != 0:
                 lo, hi = pts.min(0), pts.max(0)
                 entry = next((t for t in tiles if t[0] == name), None)

@@ -4,9 +4,9 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { firstView } from '../src/assets.ts'
 import { PNG } from 'pngjs'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
-import { cell, floorAt, advance, places, width, height } from '../src/stage.ts'
+import { cell, floorAt, advance, places, flightSpots, width, height } from '../src/stage.ts'
 
-const models = 'public/models/v47/'
+const models = 'public/models/v68/'
 const read = (name) => JSON.parse(readFileSync(models + name + '.json', 'utf8'))
 const manifest = read('campus')
 const terrain = PNG.sync.read(readFileSync(models + 'walk.png'))
@@ -15,7 +15,7 @@ for (let i = 0; i < grid.length; i++) grid[i] = terrain.data[4 * i]
 const exists = (name) => assert.ok(existsSync(models + name), name)
 
 test('the gallery and seasonal lighting resources ship with the site', () => {
-  for (const shot of ['front', 'hall', 'walk', 'track', 'plaza', 'science']) {
+  for (const shot of ['front', 'gate', 'plinth', 'campus', 'avenue', 'terrace']) {
     for (const suffix of ['', '-sm', '-thumb'])
       assert.ok(existsSync('public/art/' + shot + suffix + '.webp'))
   }
@@ -31,10 +31,10 @@ test('the gallery and seasonal lighting resources ship with the site', () => {
     assert.equal(names.includes('b1_0_0.glb'), walk)
     assert.equal(names.length, new Set(names).size)
   }
-  assert.equal(manifest.brick.length, 22)
+  assert.equal(manifest.brick.length, 28)
   assert.ok(manifest.tiles.some((t) => t[0] === 'b1_0_0'))
   for (const [name, tier, variant, x, y, z, a, b, c] of manifest.tiles) {
-    assert.match(name, /^[bgw][12]_-?\d+_-?\d+$/)
+    assert.match(name, /^[bgw][12]_-?\d+_-?\d+(?:_\d+)?$/)
     assert.ok(tier === 1 || tier === 2)
     assert.ok(['green', 'winter', 'both'].includes(variant))
     assert.ok(x <= a && y <= b && z <= c)
@@ -108,13 +108,13 @@ test('every meshopt buffer decodes, indices fit, and both seasons reference vali
     for (const name of ['cars', 'cars-far']) assert.ok(stock.get(name).has(car.id))
     vehicles += car.at.length
   }
-  assert.equal(vehicles, 76)
-  // The eight added parking bays along the west avenue are distinct.
+  assert.equal(vehicles, 263)
+  // The updated fleet includes separately positioned wheel sets.
   const spots = manifest.cars.flatMap((car) => car.at.map((m) => [m[3], m[7], m[11]].join(',')))
   assert.equal(new Set(spots).size, vehicles)
   for (const [season, total, faces] of [
-    ['green', 3995, 3321527],
-    ['winter', 4108, 3339972],
+    ['green', 5765, 20342270],
+    ['winter', 5761, 19591232],
   ]) {
     const forest = read(season)
     assert.ok(forest.cols * forest.rows >= forest.stock.length * 3)
@@ -136,6 +136,7 @@ test('every meshopt buffer decodes, indices fit, and both seasons reference vali
 test('all starting points are connected on the baked walk surface', () => {
   assert.equal(terrain.width, width)
   assert.equal(terrain.height, height)
+  const centimetres = (v) => (v <= 160 ? v - 32 : 128 + 4 * (v - 160))
   const seen = new Uint8Array(grid.length)
   const queue = new Uint32Array(grid.length)
   const [, x, n] = places[0]
@@ -149,14 +150,21 @@ test('all starting points are connected on the baked walk surface', () => {
         !seen[j] &&
         grid[j] &&
         Math.abs((i % width) - (j % width)) <= 1 &&
-        Math.abs(grid[j] - grid[i]) < 39
+        Math.abs(centimetres(grid[j]) - centimetres(grid[i])) < 39
       ) {
         seen[j] = 1
         queue[tail++] = j
       }
     }
   }
-  assert.equal(places.length, 15)
+  assert.equal(places.length, 21)
+  assert.equal(flightSpots.length, 5)
+  for (const [name, x, n, h, tx, tn, pitch] of flightSpots) {
+    assert.ok([x, n, h, tx, tn, pitch].every(Number.isFinite), name)
+    assert.ok(h >= 0.6 && Math.hypot(tx - x, tn - n) > 0, name)
+  }
+  for (let i = 0; i < grid.length; i++)
+    if (grid[i] && !seen[i]) assert.fail('Unreachable landing cell ' + i)
   for (const [name, x, n, tx, tn] of places) {
     const p = { x, z: -n }
     const scale = 6 / Math.hypot(tx - x, tn - n)
@@ -184,6 +192,24 @@ test('the central stairs ascend, the statue stops movement and the stone bridge 
   const walk = { x: 20, z: -116.8 }
   advance(grid, walk, 22, 0)
   assert.ok(walk.x > 41)
+})
+
+test('all five riverside crossings and the 31-step hall entrance can be traversed both ways', () => {
+  for (const [x, y, dx, dy] of [
+    [58, 174, 12, 0],
+    [51.5, 211.4, 12, 0],
+    [-29, 268, 14, 0],
+    [14, 281, 0, 14],
+    [72, 304, 0, 14],
+    [99.011, 242.4, 0, 25],
+  ]) {
+    const p = { x, z: -y }
+    const elevation = advance(grid, p, dx, -dy)
+    assert.ok(Math.hypot(p.x - x - dx, p.z + y + dy) < 0.01)
+    if (x === 99.011) assert.ok(Math.abs(elevation - 4.72) < 0.01)
+    advance(grid, p, -dx, dy)
+    assert.ok(Math.hypot(p.x - x, p.z + y) < 0.01)
+  }
 })
 
 test('long moves cannot tunnel through walls or leave the map, diagonal motion slides', () => {

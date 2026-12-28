@@ -616,10 +616,6 @@ kbd {
     bottom: auto;
     font-size: 12px;
   }
-  #route {
-    left: auto;
-    right: 4vw;
-  }
 }
 @media (max-width: 970px) {
   :root {
@@ -1000,29 +996,118 @@ kbd {
     top: max(90px, calc(env(safe-area-inset-top) + 60px));
   }
 }
-@media (max-width: 550px) and (any-pointer: coarse) {
-  #route {
-    flex-direction: column;
-    align-items: stretch;
-    height: auto;
-    padding: 4px 0;
-    border-radius: 20px;
-    bottom: max(54px, env(safe-area-inset-bottom));
-  }
-  #route label,
-  #season {
-    height: 38px;
-  }
-  #route label::after {
-    width: 76%;
-    left: 12%;
-    height: 1px;
-    bottom: 0;
-    border: none;
-    border-bottom: 1px solid #ffffff42;
+#vertical-controls,
+#altitude {
+  display: none;
+}
+#explore[data-mode='fly'] #altitude {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: absolute;
+  right: 3vw;
+  bottom: max(36px, env(safe-area-inset-bottom));
+  background: #10202fcc;
+  border: 1px solid #ffffff42;
+  border-radius: 22px;
+  padding: 10px 16px;
+  font:
+    500 14px/1.5 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#altitude::before {
+  content: '高度';
+  color: var(--gold);
+  font-size: 12px;
+}
+@media (max-width: 430px) and (any-pointer: fine) {
+  #explore[data-mode='fly'] #altitude {
+    bottom: max(75px, calc(env(safe-area-inset-bottom) + 55px));
   }
 }
-
+@media (any-pointer: coarse) {
+  #explore[data-mode='walk'] #vertical-controls,
+  #explore[data-mode='fly'] #vertical-controls {
+    position: absolute;
+    right: max(6vw, env(safe-area-inset-right));
+    bottom: max(40px, calc(env(safe-area-inset-bottom) + 14px));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #vertical-controls button {
+    display: none;
+    flex-direction: column;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    gap: 1px;
+    font-size: 12px;
+    background: #10202fc9;
+    border: 1px solid #ffffff91;
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  #vertical-controls svg {
+    width: 22px;
+    height: 22px;
+    color: var(--gold);
+  }
+  #explore[data-mode='walk'] #jump,
+  #explore[data-mode='fly'] #ascend,
+  #explore[data-mode='fly'] #descend {
+    display: flex;
+  }
+  #vertical-controls button:active,
+  #vertical-controls button.held {
+    background: #634c2cee;
+    border-color: var(--gold);
+  }
+  #explore[data-mode='fly'] #altitude {
+    bottom: auto;
+    top: max(75px, calc(env(safe-area-inset-top) + 55px));
+    right: 3vw;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  #route {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(18px, calc(env(safe-area-inset-bottom) + 8px));
+  }
+}
+@media (max-width: 650px) and (any-pointer: coarse) {
+  #joystick {
+    width: 104px;
+    height: 104px;
+    left: 6vw;
+  }
+  #joystick div {
+    width: 46px;
+    height: 46px;
+  }
+  #joystick,
+  #explore[data-mode='walk'] #vertical-controls,
+  #explore[data-mode='fly'] #vertical-controls {
+    bottom: max(78px, calc(env(safe-area-inset-bottom) + 70px));
+  }
+  #explore[data-mode='fly'] .tip {
+    top: max(113px, calc(env(safe-area-inset-top) + 95px));
+  }
+}
+@media (max-height: 420px) and (any-pointer: coarse) {
+  #explore[data-mode='fly'] #altitude {
+    top: max(62px, calc(env(safe-area-inset-top) + 52px));
+  }
+  .tip {
+    max-width: 55vw;
+  }
+  #explore[data-mode='fly'] .tip {
+    top: max(70px, calc(env(safe-area-inset-top) + 56px));
+  }
+}
 #loading div::before {
   content: '';
   display: block;
@@ -1116,7 +1201,7 @@ kbd {
 #explore[data-mode='meet'] #route label::after {
   display: none;
 }
-@media (max-width: 540px) {
+@media (max-width: 635px) {
   #hud {
     grid-template-columns: auto 1fr auto;
   }
@@ -1130,7 +1215,13 @@ kbd {
     display: none;
   }
 }
-@media (max-width: 345px) {
+@media (max-width: 385px) {
+  #hud .mode .wide-label {
+    display: none;
+  }
+  #hud .mode {
+    gap: 2px;
+  }
   #hud .mode button {
     font-size: 12px;
     padding-inline: 6px;
@@ -1139,4 +1230,12 @@ kbd {
     width: 32px;
     height: 32px;
   }
+}
+
+#places optgroup {
+  color: #122638;
+  background: white;
+}
+#hud .mode button {
+  white-space: nowrap;
 }

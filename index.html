@@ -6,13 +6,13 @@
     <meta name="theme-color" content="#122638" />
     <meta
       name="description"
-      content="重返曲阜一中。从明德石桥走到西操场，再去田径场看秋运会开幕式，体验第一人称步行与空中俯瞰。"
+      content="重返曲阜一中。沿春秋西路走到南门，穿过明德广场，再从空中俯瞰教学楼、学生公寓和田径场。"
     />
     <meta property="og:title" content="重返曲阜一中 · 3D 校园漫游" />
     <meta property="og:description" content="那些走过无数次的路，终于可以再走一遍。" />
     <meta
       property="og:image"
-      content="https://fuxiangzhai.github.io/qufu-yizhong-3d/art/front.webp?v=47"
+      content="https://fuxiangzhai.github.io/qufu-yizhong-3d/art/front.webp?v=68"
     />
     <meta property="og:url" content="https://fuxiangzhai.github.io/qufu-yizhong-3d/" />
     <title>重返曲阜一中 · 3D 校园漫游</title>
@@ -62,11 +62,11 @@
     <main id="home">
       <div id="backdrop">
         <img
-          src="/art/front.webp?v=47"
-          srcset="/art/front-sm.webp?v=47 1112w, /art/front.webp?v=47 2220w"
+          src="/art/front.webp?v=68"
+          srcset="/art/front-sm.webp?v=68 1112w, /art/front.webp?v=68 1440w"
           sizes="(max-width: 650px) 1100px, 100vw"
           fetchpriority="high"
-          alt="明德广场两侧的弧形教学楼和中央雕像，Blender 渲染"
+          alt="斜阳下的弧形教学楼、镜池与石像，Blender 渲染"
         />
       </div>
       <header>
@@ -103,7 +103,7 @@
           </button>
         </div>
         <div id="edition">
-          双季校园 · 15 处起点 <b>／</b>
+          双季校园 · 26 个起点 <b>／</b>
           <button data-start="meet">
             秋运会开幕式<svg><use href="#arrow" /></svg>
           </button>
@@ -154,8 +154,17 @@
         </button>
         <div class="mode">
           <button data-mode="walk" aria-label="步行">
-            <svg><use href="#walk" /></svg>步行</button
-          ><button data-mode="orbit" aria-label="俯瞰">
+            <svg><use href="#walk" /></svg>步行
+          </button>
+          <button data-mode="fly" aria-label="自由相机" title="自由相机 · E 上升，Q 下降">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"
+              />
+              <circle cx="12" cy="13" r="4" /></svg
+            ><span><span class="wide-label">自由</span>相机</span>
+          </button>
+          <button data-mode="orbit" aria-label="俯瞰">
             <svg><use href="#sky" /></svg>俯瞰
           </button>
           <button data-mode="meet" aria-label="秋运会开幕式">
@@ -174,6 +183,19 @@
       <div id="reticle"></div>
       <div class="tip" id="tip" role="status"></div>
       <div id="joystick" aria-label="移动摇杆"><div></div></div>
+      <div id="altitude" aria-label="相机高度"></div>
+      <div id="vertical-controls">
+        <button id="jump" aria-label="跳跃" aria-keyshortcuts="Space">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-6 6 6-6 6 6M5 20h14" /></svg
+          >跳跃
+        </button>
+        <button id="ascend" aria-label="上升" aria-keyshortcuts="E Space">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7" /></svg>上升
+        </button>
+        <button id="descend" aria-label="下降" aria-keyshortcuts="Q">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg>下降
+        </button>
+      </div>
       <div id="route">
         <label>
           <svg viewBox="0 0 24 24">
@@ -200,11 +222,53 @@
       <div class="overline">QUFU NO. 1 HIGH SCHOOL</div>
       <h2 id="info-title">关于项目</h2>
       <p>「重返曲阜一中」是一项个人创作，想把记忆中的春秋西路校区留在浏览器里。项目与校方无隶属关系。</p>
-      <p>首页的六张图来自用代码搭建的 Blender 场景，建筑细节与尺度有推测成分。</p>
-      <p id="about-stage">
-        秋运会场景参考了 2024
-        年的开幕式。人物由程序生成，人数和座次均为推测。网页按距离加载细节，光影与离线渲染略有差异。
+      <p>
+        首页六张图由 Blender 渲染。漫游取自第 68 版校园模型，提供 21 个步行起点和 5
+        个自由相机机位。试着从明德广场起飞，或直接到教室、圆餐厅和宿舍看看。
       </p>
+      <p id="about-stage">
+        建筑尺寸和室内陈设含有推测。秋运会参考了 2024
+        年的开幕式，人物由程序生成。实时漫游的光影与首页渲染有差别。
+      </p>
+      <h3>地图与地形</h3>
+      <p>
+        周边道路 ©
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+          >OpenStreetMap contributors</a
+        >
+        <br />
+        <a
+          href="https://github.com/fuxiangzhai/qufu-yizhong-3d/tree/main/data"
+          target="_blank"
+          rel="noopener"
+          >下载路网数据</a
+        >
+        ·
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener"
+          >ODbL 1.0</a
+        >
+      </p>
+      <details>
+        <summary>外围地形 · Copernicus DEM GLO-90 署名</summary>
+        <p lang="en">
+          produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
+          2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
+        </p>
+        <p lang="en">
+          The organisations in charge of the Copernicus programme by law or by delegation do not incur
+          any liability for any use of the Copernicus WorldDEM™-90
+        </p>
+        <p>
+          <a href="https://doi.org/10.5270/ESA-c5d3d65" target="_blank" rel="noopener">高程数据</a>
+          ·
+          <a
+            href="https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM"
+            target="_blank"
+            rel="noopener"
+            >来源与使用许可</a
+          >
+        </p>
+      </details>
       <a href="https://github.com/fuxiangzhai/qufu-yizhong-3d" target="_blank" rel="noopener"
         ><svg><use href="#github" /></svg> 在 GitHub 查看项目 <svg><use href="#arrow" /></svg
       ></a>
@@ -215,14 +279,22 @@
       </button>
       <div class="overline">CAMPUS WALK</div>
       <h2 id="guide-title">漫游指南</h2>
-      <h3>电脑步行</h3>
-      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动，按住 <kbd>Shift</kbd> 快走。</p>
-      <p>点击场景后移动鼠标环顾，按 <kbd>Esc</kbd> 释放鼠标。也可以直接拖动视角。</p>
-      <h3>手机步行</h3>
-      <p>用左下角摇杆移动，滑动画面调整视角。</p>
+      <h3>步行与跳跃</h3>
+      <p>
+        用 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键移动，按住 <kbd>Shift</kbd> 加速，按
+        <kbd>空格</kbd> 跳跃。
+      </p>
+      <p>拖动画面转向，或点击画面后移动鼠标环顾，按 <kbd>Esc</kbd> 释放鼠标。</p>
+      <h3>自由相机</h3>
+      <p>
+        用 WASD 或方向键快速平移，按住 <kbd>Shift</kbd> 加速。按住 <kbd>E</kbd> 或空格上升，按住
+        <kbd>Q</kbd> 下降。切回步行时会落在附近可行走的地面。
+      </p>
+      <h3>触屏操作</h3>
+      <p>用左侧摇杆移动，滑动画面环顾。点击右侧按钮跳跃，切换到相机后按住升降按钮调整高度。</p>
       <h3>空中俯瞰</h3>
       <p>
-        拖动旋转，滚轮或双指缩放，右键拖动或双指拖动可平移。用「前往地点」跳转到新的步行起点，点击季节按钮切换树木与光照。
+        拖动旋转，滚轮或双指缩放，右键拖动或双指拖动可平移。用「前往地点」选择步行起点或相机机位，点击季节按钮切换树木与光照。
       </p>
       <h3>秋运会</h3>
       <p>用俯瞰操作查看开幕式。点击「步行」或「俯瞰」返回日常校园，恢复原来的季节。</p>

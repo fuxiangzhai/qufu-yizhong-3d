@@ -3,7 +3,7 @@
 import { firstView } from './assets'
 import { retryRead } from './retry'
 declare const __OPENING_BYTES__: { walk: number; orbit: number }
-export const root = import.meta.env.BASE_URL + 'models/v47/'
+export const root = import.meta.env.BASE_URL + 'models/v68/'
 export type Opening = Map<string, ArrayBuffer>
 
 export async function downloadOpening(

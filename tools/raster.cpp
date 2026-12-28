@@ -63,21 +63,38 @@ extern "C" void walk(const Face *faces, const uint8_t *kind, int n, float *groun
     for (int i = 0; i < n; i++) {
         auto t = faces[i].p;
         float lo = min({t[0].z, t[1].z, t[2].z}), hi = max({t[0].z, t[1].z, t[2].z});
+        if (kind[i] == 5) {
+            if (hi - lo < .001f)
+                raster(screen(t[0]), screen(t[1]), screen(t[2]), w, h, [&](int j, float z) {
+                    // Leave clearance at the slab edges, lobby pillars and doors.
+                    float x = x0 + (j % w + .5f) / scale, y = y0 + (j / w + .5f) / scale;
+                    if (abs(x - 98.715f) > (y < 264.96f ? 5.02f : 4.08f) || y > 267.63f)
+                        return;
+                    ground[j] = (wall[j] & 8) ? max(ground[j], z) : z;
+                    wall[j] |= 8;
+                });
+            continue;
+        }
+        // V68 river waves are below -0.65 m and have tilted faces. Tag
+        // their footprint independently of the dry terrain elevation.
+        if (kind[i] == 1) {
+            raster(screen(t[0]), screen(t[1]), screen(t[2]), w, h, [&](int j, float) { wall[j] |= 2; });
+            continue;
+        }
         if (lo > 2.7 || hi < -.48 || kind[i] == 3)
             continue;
         Point a = screen(t[0]), b = screen(t[1]), c = screen(t[2]);
-        float delta = max(abs(b.x - a.x), abs(b.y - a.y));
         if ((hi - lo < .005f || kind[i] == 2) && hi < 1.21f) {
             raster(a, b, c, w, h, [&](int j, float z) {
-                if (z > ground[j])
+                if (!(wall[j] & 8) && z > ground[j])
                     ground[j] = z;
-                if (kind[i] == 1)
-                    wall[j] |= 2;
-                if (kind[i] == 2)
+                // The general plaza underlay shares a mesh with the flag
+                // steps. Only raised decks can span water.
+                if (kind[i] == 2 && z > .19f)
                     wall[j] |= 4;
             });
         }
-        if (hi < .395f || lo > 2.08f || kind[i] == 1 || (hi < 1.20f && kind[i] == 2))
+        if (hi < .395f || lo > 2.08f || (hi < 1.20f && kind[i] == 2))
             continue;
         if (hi - lo < .01f) {
             if (hi < 1.2f && kind[i] != 4)
@@ -117,4 +134,30 @@ extern "C" void terrain(const Face *faces, const uint8_t *rgb, int n, float *dep
             rgba[4 * j + 3] = clamp((int)round(z * 4) + 2, 1, 255);
         });
     }
+}
+
+// Restrict landings to the main connected surface using the same step
+// limit and axis-aligned moves as the walker in stage.ts.
+extern "C" void reachable(uint8_t *grid, int w, int h, int start) {
+    std::vector<int> todo;
+    std::vector<bool> seen(w * h);
+    auto cm = [](int v) { return v <= 160 ? v - 32 : 128 + 4 * (v - 160); };
+    if (!grid[start])
+        return;
+    seen[start] = true;
+    todo.push_back(start);
+    for (size_t k = 0; k < todo.size(); k++) {
+        int i = todo[k];
+        for (int j : {i - 1, i + 1, i - w, i + w}) {
+            if (j < 0 || j >= w * h || seen[j] || !grid[j] || abs(j % w - i % w) > 1)
+                continue;
+            if (abs(cm(grid[i]) - cm(grid[j])) >= 39)
+                continue;
+            seen[j] = true;
+            todo.push_back(j);
+        }
+    }
+    for (int i = 0; i < w * h; i++)
+        if (!seen[i])
+            grid[i] = 0;
 }

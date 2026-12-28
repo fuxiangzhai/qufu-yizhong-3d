@@ -65,7 +65,7 @@ float lit(vec3 p,vec3 n) {
    vec2 st=(vec2(q.x,-q.z)-vec2(40.,240.))/256.;
    if(min(st.x,st.y)>.001&&max(st.x,st.y)<.999)
       return shadowAt(meetShadow,st,p.y+.19);
-   return shadowAt(sunMap,mapUV(p+.12*n-p.y*vec3(1.12/1.197,1.,.882/1.197)),p.y+.33);
+   return shadowAt(sunMap,mapUV(p+.12*n-p.y*vec3(-.72964859/.6213402,1.,.285568267/.6213402)),p.y+.33);
  }
  return shadowAt(sunMap,mapUV(p+.12*n-p.y*sunDir),p.y+.33);
 }
@@ -166,6 +166,13 @@ void main(){
    albedo*=type==11 ? vec3(1.44,1.48,1.55) : vec3(1.29,1.31,1.34);
    variation+=detail.b*.20+micro.r*.28;
    shine=type==11 ? .04 : .09;
+ }else if(type==13 || type==14 || type==15 || type==18){
+   variation+=detail.g*.18+micro.r*.20+broad.g*.10;
+   if(type==13)variation+=.16*micro.b;
+   if(type==18)shine=.025;
+ }else if(type==17 || type==19){
+   variation+=detail.b*.19+micro.r*.22;
+   shine=type==19?.065:.015;
  }else if(type==6 || type==8)shine=type==6?.43:.085;
  vec3 ambient=mix(vec3(.416,.428,.436),vec3(.66,.721,.813),n.y*.5+.5);
  vec3 sunlight=mix(vec3(.57,.516,.435),vec3(.60,.51,.39),winter);
@@ -174,12 +181,24 @@ void main(){
    ambient*=vec3(.84,.87,.92);
  }
  vec3 color=albedo*(1.+variation)*(ambient+sunlight*nl*direct);
- if(type==1 || type==2){
+ float opacity=1.;
+ #ifdef PANE
+ {
+ #else
+ if(type==1 || type==16 || type==2){
+ #endif
    vec3 perturb=type==2?vec3(detail.x*.075+broad.y*.04,0.,detail.y*.047+micro.b*.04):vec3(broad.x,.6*broad.y,broad.z)*.019;
    vec3 r=reflect(dir,normalize(n+perturb));
    vec3 env=environment(p,r,n);
    float fresnel=pow(1.-max(0.,dot(-dir,n)),3.);
-   if(type==1) {
+   #ifdef PANE
+   // Actual transparent window geometry. Keep views through classrooms
+   // open up close with stronger sky reflections at shallow angles.
+   float nearWindow=1.-smoothstep(6.,42.,dist);
+   opacity=mix(.44,.088,nearWindow)+.33*fresnel;
+   color=env*vec3(.80,.91,.96);
+   #else
+   if(type!=2) {
      float curtains=sin(uv.x*45.)*.09*(1.-smoothstep(9.,38.,dist));
      float tint=smoothstep(.13,.68,albedo.r);
      color=mix(color*(.67+curtains),env*vec3(.70,.775,.825),.325-.15*tint+.48*fresnel);
@@ -188,14 +207,18 @@ void main(){
    }else{
      color=mix(color*.86,env*vec3(.92,.955,1.),.27+.68*fresnel);
    }
+   #endif
    color+=direct*vec3(1.,.93,.75)*pow(max(dot(L,r),0.),360.)*.87;
- }else if(shine>.0){
+ }
+ #ifndef PANE
+ else if(shine>.0){
    vec3 r=reflect(dir,n);
    color+=shine*(vec3(.11,.157,.21)*max(0.,r.y)+direct*vec3(.9,.838,.7)*pow(max(dot(L,r),0.),64.));
  }
+ #endif
  color*=1.-ao*.45;
  color=mix(color,color*vec3(1.046,1.018,.965),winter*.67);
- gl_FragColor=vec4(haze(color,dist,dir),1.);
+ gl_FragColor=vec4(haze(color,dist,dir),opacity);
 }
 `
 export function lighting(brick: number[][], grass: number[], holly: number[]) {
@@ -210,7 +233,7 @@ export function lighting(brick: number[][], grass: number[], holly: number[]) {
   const uniforms = {
     winterGrass: { value: new T.Vector3().fromArray(grass).multiplyScalar(1 / 255) },
     winterHolly: { value: new T.Vector3().fromArray(holly).multiplyScalar(1 / 255) },
-    sunDir: { value: new T.Vector3(1.12 / 1.197, 1, 0.882 / 1.197) },
+    sunDir: { value: new T.Vector3(-0.72964859 / 0.6213402, 1, 0.285568267 / 0.6213402) },
     winter: { value: 0 },
     grain: { value: noise() },
     masonry: { value: table },
@@ -292,5 +315,10 @@ export function lighting(brick: number[][], grass: number[], holly: number[]) {
        gl_FragColor=vec4(haze(c,dist,dir/dist),1.);
      }`,
   })
-  return { uniforms, sky, buildings: material(), stone: material(true), leaves }
+  const glass = material()
+  glass.defines = { PANE: 1 }
+  glass.transparent = true
+  glass.depthWrite = false
+  glass.forceSinglePass = true
+  return { uniforms, sky, buildings: material(), stone: material(true), leaves, glass }
 }

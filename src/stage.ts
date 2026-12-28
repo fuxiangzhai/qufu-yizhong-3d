@@ -15,6 +15,22 @@ export const places = [
   ['西场路', -81.07, 178.95, -79.46, 214, -0.01],
   ['西操场', -103.8, 155.86, -113.78, 246.52, 0.038],
   ['西看台', 208, 366.4, 155, 366.4, 0.095],
+  ['学而厅', 99.011, 242.4, 98.55, 292.4, 0.169],
+  ['东院半环廊', 170.3, 78.6, 161.7, 79.0, 0.051],
+  ['餐厅东端', 95.6, 395.6, 46.1, 400.8, 0.03],
+  ['楼间通道', 50.86, 410.35, 35.3, 398.86, 0.125],
+  ['公寓楼梯间', -127.4, 334.17, -112, 350.2, 0.263],
+  ['教学内院', -32.4, 178.1, -14.2, 160.5, 0.17],
+] as const
+
+// Additional positions from the original animated cameras. Unlike a
+// pedestrian start they include height, for example on the upper floor.
+export const flightSpots = [
+  ['教室', -17.05445, 194.6666, 2.00518, -22.82926, 193.24045, -0.13137],
+  ['圆餐厅', 17.1683, 323.90473, 1.74118, 23.14197, 320.31319, 0.09228],
+  ['宿舍', -126.49433, 413.672, 5.325, -126.59633, 417.038, -0.1062],
+  ['车棚', -102.76, 444.13, 1.55, -127, 438.17, -0.00961],
+  ['南门近景', 1.61, -15.433, 1.62, -1.03, -2.94, 0.17442],
 ] as const
 export const width = 2440,
   height = 2890
@@ -26,7 +42,7 @@ export function cell(x: number, z: number) {
 }
 export function floorAt(grid: Uint8Array, x: number, z: number) {
   const value = grid[cell(x, z)]
-  return value ? (value - 32) * 0.01 : -Infinity
+  return value > 160 ? 1.28 + (value - 160) * 0.04 : value ? (value - 32) * 0.01 : -Infinity
 }
 
 export async function readGrid(url: string) {
